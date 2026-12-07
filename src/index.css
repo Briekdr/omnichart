@@ -1,0 +1,143 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --oc-bg: #090c12;
+  --oc-surface: #121620;
+  --oc-elevated: #181e2c;
+  --oc-border: #222938;
+  --oc-accent: #2962ff;
+  --oc-accent-fg: #ffffff;
+  --oc-text: #e2e6ef;
+  --oc-muted: #787b86;
+  --oc-chart-grid: #171b26;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--oc-bg);
+  color: var(--oc-text);
+  font-family: "Segoe UI Variable", "Segoe UI", "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom thin scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--oc-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--oc-border);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--oc-muted);
+}
+
+@keyframes settingsBackdropIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes settingsBackdropOut {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes settingsCardIn {
+  0% {
+    transform: translate3d(var(--dx, 400px), var(--dy, -300px), 0) scale(0.1);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes settingsCardOut {
+  0% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(var(--dx, 400px), var(--dy, -300px), 0) scale(0.1);
+    opacity: 0;
+  }
+}
+
+.settings-backdrop-in {
+  animation: settingsBackdropIn 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.settings-backdrop-out {
+  animation: settingsBackdropOut 380ms cubic-bezier(0.7, 0, 0.84, 0) forwards;
+}
+
+.settings-card-in {
+  animation: settingsCardIn 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.settings-card-out {
+  animation: settingsCardOut 400ms cubic-bezier(0.7, 0, 0.84, 0) forwards;
+}
+
+@keyframes portfolioScreenIn {
+  0% {
+    transform: translate3d(0, 40px, 0) scale(0.95);
+    border-radius: 28px;
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    border-radius: 0px;
+    opacity: 1;
+  }
+}
+
+@keyframes portfolioScreenOut {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    border-radius: 0px;
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 40px, 0) scale(0.95);
+    border-radius: 28px;
+    opacity: 0;
+  }
+}
+
+.portfolio-screen-in {
+  animation: portfolioScreenIn 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.portfolio-screen-out {
+  animation: portfolioScreenOut 360ms cubic-bezier(0.7, 0, 0.84, 0) forwards;
+}
