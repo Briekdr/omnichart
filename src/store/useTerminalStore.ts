@@ -13,6 +13,7 @@ import {
   PortfolioHolding,
   PriceAlert,
   Timeframe,
+  WatchlistFolder,
   WatchlistItem,
 } from "../types/market";
 import { detectAssetClass } from "../services/marketData";
@@ -20,22 +21,8 @@ import { applyThemeToDocument, ThemeId } from "../utils/themes";
 import { Language } from "../utils/i18n";
 
 export type RightPanelTab = "watchlist" | "news" | "alerts" | "ai";
-export type ActiveView = "home" | "terminal" | "settings" | "portfolio" | "worldmap";
+export type ActiveView = "home" | "terminal" | "settings" | "portfolio" | "worldmap" | "watchlist";
 export type UpdateChannel = "main" | "beta";
-
-const DEFAULT_WATCHLIST: WatchlistItem[] = [
-  { symbol: "BTCUSDT", name: "Bitcoin / USDT", assetClass: "crypto" },
-  { symbol: "ETHUSDT", name: "Ethereum / USDT", assetClass: "crypto" },
-  { symbol: "SOLUSDT", name: "Solana / USDT", assetClass: "crypto" },
-  { symbol: "AAPL", name: "Apple Inc.", assetClass: "stocks" },
-  { symbol: "NVDA", name: "NVIDIA Corp.", assetClass: "stocks" },
-  { symbol: "TSLA", name: "Tesla Inc.", assetClass: "stocks" },
-  { symbol: "SPY", name: "S&P 500 ETF", assetClass: "stocks" },
-  { symbol: "EURUSD=X", name: "EUR / USD", assetClass: "forex" },
-  { symbol: "GBPUSD=X", name: "GBP / USD", assetClass: "forex" },
-  { symbol: "GC=F", name: "Gold Futures", assetClass: "commodities" },
-  { symbol: "CL=F", name: "Crude Oil WTI", assetClass: "commodities" },
-];
 
 const DEFAULT_PANES: ChartPaneConfig[] = [
   {
@@ -128,6 +115,8 @@ interface TerminalState {
   panes: ChartPaneConfig[];
   activePaneId: string;
   watchlist: WatchlistItem[];
+  watchlistFolders: WatchlistFolder[];
+  activeFolderId: string | null;
   portfolio: PortfolioHolding[];
   alerts: PriceAlert[];
   toasts: AlertToast[];
@@ -149,6 +138,8 @@ interface TerminalState {
   closePortfolio: () => void;
   openWorldMap: () => void;
   closeWorldMap: () => void;
+  openWatchlist: () => void;
+  closeWatchlist: () => void;
   addPortfolioHolding: (symbol: string, name: string, quantity: number, avgPrice: number) => void;
   removePortfolioHolding: (id: string) => void;
   setLayout: (layout: LayoutMode) => void;
@@ -167,6 +158,12 @@ interface TerminalState {
   addWatchlistSymbol: (symbol: string, name?: string) => void;
   removeWatchlistSymbol: (symbol: string) => void;
   updateWatchlistPrices: (quotes: Array<{ symbol: string; price: number; changePercent: number }>) => void;
+
+  createWatchlistFolder: (name: string) => void;
+  deleteWatchlistFolder: (folderId: string) => void;
+  setActiveFolderId: (folderId: string) => void;
+  addSymbolToFolder: (folderId: string, symbol: string, name: string, addedPrice?: number) => void;
+  removeSymbolFromFolder: (folderId: string, symbol: string) => void;
 
   addAlert: (symbol: string, condition: "above" | "below", targetPrice: number, note?: string) => void;
   removeAlert: (id: string) => void;
@@ -208,6 +205,21 @@ const initialLanguage = loadFromStorage<Language>("omnichart_language", "nl");
 const initialChannel = loadFromStorage<UpdateChannel>("omnichart_channel", "beta");
 applyThemeToDocument(initialTheme);
 
+const initialFolders = loadFromStorage<WatchlistFolder[]>("omnichart_watchlists_v2", []);
+const flattenFolders = (folders: WatchlistFolder[]): WatchlistItem[] => {
+  const seen = new Set<string>();
+  const out: WatchlistItem[] = [];
+  for (const f of folders) {
+    for (const item of f.items) {
+      if (!seen.has(item.symbol)) {
+        seen.add(item.symbol);
+        out.push(item);
+      }
+    }
+  }
+  return out;
+};
+
 export const useTerminalStore = create<TerminalState>((set, get) => ({
   activeView: "home",
   previousView: "home",
@@ -219,7 +231,9 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   layout: loadFromStorage<LayoutMode>("omnichart_layout", "1"),
   panes: loadFromStorage<ChartPaneConfig[]>("omnichart_panes", DEFAULT_PANES),
   activePaneId: "pane-1",
-  watchlist: loadFromStorage<WatchlistItem[]>("omnichart_watchlist", DEFAULT_WATCHLIST),
+  watchlist: flattenFolders(initialFolders),
+  watchlistFolders: initialFolders,
+  activeFolderId: initialFolders[0]?.id ?? null,
   portfolio: loadFromStorage<PortfolioHolding[]>("omnichart_portfolio", []),
   alerts: loadFromStorage<PriceAlert[]>("omnichart_alerts", []),
   toasts: [],
@@ -253,7 +267,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     const cur = get().activeView;
     set({
       previousView:
-        cur === "settings" || cur === "portfolio" || cur === "worldmap"
+        cur === "settings" || cur === "portfolio" || cur === "worldmap" || cur === "watchlist"
           ? get().previousView
           : cur,
       settingsOrigin: origin ?? {
@@ -272,7 +286,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     const cur = get().activeView;
     set({
       previousView:
-        cur === "portfolio" || cur === "settings" || cur === "worldmap"
+        cur === "portfolio" || cur === "settings" || cur === "worldmap" || cur === "watchlist"
           ? get().previousView
           : cur,
       portfolioOrigin: origin ?? {
@@ -291,7 +305,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     const cur = get().activeView;
     set({
       previousView:
-        cur === "portfolio" || cur === "settings" || cur === "worldmap"
+        cur === "portfolio" || cur === "settings" || cur === "worldmap" || cur === "watchlist"
           ? get().previousView
           : cur,
       activeView: "worldmap",
@@ -299,6 +313,21 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   },
 
   closeWorldMap: () => {
+    set({ activeView: get().previousView });
+  },
+
+  openWatchlist: () => {
+    const cur = get().activeView;
+    set({
+      previousView:
+        cur === "portfolio" || cur === "settings" || cur === "worldmap" || cur === "watchlist"
+          ? get().previousView
+          : cur,
+      activeView: "watchlist",
+    });
+  },
+
+  closeWatchlist: () => {
     set({ activeView: get().previousView });
   },
 
@@ -412,33 +441,145 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   addWatchlistSymbol: (symbol, name) => {
     const clean = symbol.trim().toUpperCase();
     if (!clean) return;
-    if (get().watchlist.some((w) => w.symbol === clean)) return;
-    const next: WatchlistItem[] = [
-      ...get().watchlist,
-      {
-        symbol: clean,
-        name: name || clean,
-        assetClass: detectAssetClass(clean),
-      },
-    ];
-    saveToStorage("omnichart_watchlist", next);
-    set({ watchlist: next });
+    let folders = get().watchlistFolders;
+    if (folders.length === 0) {
+      const f: WatchlistFolder = {
+        id: `folder-${Date.now()}`,
+        name: "Watchlist",
+        items: [],
+        createdAt: Date.now(),
+      };
+      folders = [f];
+    }
+    const targetId = get().activeFolderId ?? folders[0].id;
+    const nextFolders = folders.map((f) => {
+      if (f.id !== targetId) return f;
+      if (f.items.some((w) => w.symbol === clean)) return f;
+      return {
+        ...f,
+        items: [
+          ...f.items,
+          {
+            symbol: clean,
+            name: name || clean,
+            assetClass: detectAssetClass(clean),
+            addedAt: Date.now(),
+          },
+        ],
+      };
+    });
+    saveToStorage("omnichart_watchlists_v2", nextFolders);
+    set({
+      watchlistFolders: nextFolders,
+      activeFolderId: targetId,
+      watchlist: flattenFolders(nextFolders),
+    });
   },
 
   removeWatchlistSymbol: (symbol) => {
-    const next = get().watchlist.filter((w) => w.symbol !== symbol);
-    saveToStorage("omnichart_watchlist", next);
-    set({ watchlist: next });
+    const nextFolders = get().watchlistFolders.map((f) => ({
+      ...f,
+      items: f.items.filter((w) => w.symbol !== symbol),
+    }));
+    saveToStorage("omnichart_watchlists_v2", nextFolders);
+    set({
+      watchlistFolders: nextFolders,
+      watchlist: flattenFolders(nextFolders),
+    });
   },
 
   updateWatchlistPrices: (quotes) => {
     const map = new Map(quotes.map((q) => [q.symbol.toUpperCase(), q]));
-    const next = get().watchlist.map((item) => {
-      const q = map.get(item.symbol.toUpperCase());
-      if (!q) return item;
-      return { ...item, price: q.price, changePercent: q.changePercent };
+    const nextFolders = get().watchlistFolders.map((f) => ({
+      ...f,
+      items: f.items.map((item) => {
+        const q = map.get(item.symbol.toUpperCase());
+        if (!q) return item;
+        return {
+          ...item,
+          price: q.price,
+          changePercent: q.changePercent,
+          addedPrice: item.addedPrice ?? q.price,
+        };
+      }),
+    }));
+    set({
+      watchlistFolders: nextFolders,
+      watchlist: flattenFolders(nextFolders),
     });
-    set({ watchlist: next });
+  },
+
+  createWatchlistFolder: (name) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const newFolder: WatchlistFolder = {
+      id: `folder-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      name: clean,
+      items: [],
+      createdAt: Date.now(),
+    };
+    const next = [...get().watchlistFolders, newFolder];
+    saveToStorage("omnichart_watchlists_v2", next);
+    set({
+      watchlistFolders: next,
+      activeFolderId: newFolder.id,
+      watchlist: flattenFolders(next),
+    });
+  },
+
+  deleteWatchlistFolder: (folderId) => {
+    const next = get().watchlistFolders.filter((f) => f.id !== folderId);
+    saveToStorage("omnichart_watchlists_v2", next);
+    const nextActive =
+      get().activeFolderId === folderId ? next[0]?.id ?? null : get().activeFolderId;
+    set({
+      watchlistFolders: next,
+      activeFolderId: nextActive,
+      watchlist: flattenFolders(next),
+    });
+  },
+
+  setActiveFolderId: (activeFolderId) => set({ activeFolderId }),
+
+  addSymbolToFolder: (folderId, symbol, name, addedPrice) => {
+    const clean = symbol.trim().toUpperCase();
+    if (!clean) return;
+    const nextFolders = get().watchlistFolders.map((f) => {
+      if (f.id !== folderId) return f;
+      if (f.items.some((w) => w.symbol === clean)) return f;
+      return {
+        ...f,
+        items: [
+          ...f.items,
+          {
+            symbol: clean,
+            name: name || clean,
+            assetClass: detectAssetClass(clean),
+            price: addedPrice,
+            addedPrice,
+            addedAt: Date.now(),
+          },
+        ],
+      };
+    });
+    saveToStorage("omnichart_watchlists_v2", nextFolders);
+    set({
+      watchlistFolders: nextFolders,
+      watchlist: flattenFolders(nextFolders),
+    });
+  },
+
+  removeSymbolFromFolder: (folderId, symbol) => {
+    const nextFolders = get().watchlistFolders.map((f) =>
+      f.id === folderId
+        ? { ...f, items: f.items.filter((w) => w.symbol !== symbol) }
+        : f
+    );
+    saveToStorage("omnichart_watchlists_v2", nextFolders);
+    set({
+      watchlistFolders: nextFolders,
+      watchlist: flattenFolders(nextFolders),
+    });
   },
 
   addAlert: (symbol, condition, targetPrice, note) => {

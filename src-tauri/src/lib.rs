@@ -643,6 +643,22 @@ async fn download_and_install_update(
     Ok(())
 }
 
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+        return Err("Alleen http/https links toegestaan".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", trimmed])
+            .spawn()
+            .map_err(|e| format!("Kon link niet openen: {}", e))?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -654,7 +670,8 @@ pub fn run() {
             search_symbols,
             fetch_symbol_sectors,
             check_for_update,
-            download_and_install_update
+            download_and_install_update,
+            open_external_url
         ])
         .run(tauri::generate_context!())
         .expect("error while running OmniChart");

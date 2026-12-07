@@ -17,11 +17,12 @@ import {
   fetchNews,
   fetchSentiment,
   fetchWatchlistQuotes,
+  openExternalUrl,
   searchSymbols,
   SymbolSearchResult,
 } from "../services/marketData";
 import { analyzeChartLocally, askExternalAI } from "../utils/aiAnalyzer";
-import { TRANSLATIONS } from "../utils/i18n";
+import { formatNewsTime, TRANSLATIONS } from "../utils/i18n";
 
 const ECONOMIC_EVENTS = [
   { time: "14:30", country: "US", event: "CPI Inflatie (MoM / YoY)", impact: "Hoog" },
@@ -456,12 +457,11 @@ export const RightSidebar: React.FC<Props> = ({ width }) => {
               ) : (
                 <div className="space-y-2">
                   {news.map((n, idx) => (
-                    <a
+                    <button
                       key={idx}
-                      href={n.link}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block p-3 rounded-2xl bg-[var(--oc-bg)] hover:bg-[var(--oc-elevated)] border border-[var(--oc-border)] transition"
+                      type="button"
+                      onClick={() => openExternalUrl(n.link)}
+                      className="w-full text-left block p-3 rounded-2xl bg-[var(--oc-bg)] hover:bg-[var(--oc-elevated)] border border-[var(--oc-border)] transition"
                     >
                       <div className="font-medium leading-snug flex items-start justify-between gap-2">
                         <span>{n.title}</span>
@@ -469,8 +469,9 @@ export const RightSidebar: React.FC<Props> = ({ width }) => {
                       </div>
                       <div className="text-[10px] text-[var(--oc-muted)] mt-1">
                         {n.source}
+                        {n.pub_date ? ` • ${formatNewsTime(n.pub_date, language)}` : ""}
                       </div>
-                    </a>
+                    </button>
                   ))}
                 </div>
               )}

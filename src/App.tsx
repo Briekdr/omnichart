@@ -13,6 +13,7 @@ import { HomeScreen } from "./components/HomeScreen";
 import { SettingsPage } from "./components/SettingsPage";
 import { PortfolioPage } from "./components/PortfolioPage";
 import { WorldMapPage } from "./components/WorldMapPage";
+import { WatchlistPage } from "./components/WatchlistPage";
 import { StartupSplash } from "./components/StartupSplash";
 
 export function App() {
@@ -128,19 +129,23 @@ export function App() {
       : "grid-cols-2 grid-rows-2";
 
   const baseView =
-    activeView === "settings" || activeView === "portfolio" || activeView === "worldmap"
+    activeView === "settings" ||
+    activeView === "portfolio" ||
+    activeView === "worldmap" ||
+    activeView === "watchlist"
       ? previousView
       : activeView;
   const settingsOpen = activeView === "settings";
   const portfolioOpen = activeView === "portfolio";
   const worldMapOpen = activeView === "worldmap";
+  const watchlistOpen = activeView === "watchlist";
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[var(--oc-bg)] text-[var(--oc-text)] overflow-hidden">
       {showSplash && <StartupSplash onDone={() => setShowSplash(false)} />}
       <div
         className={`flex-1 flex flex-col min-h-0 overflow-hidden transition-all duration-500 ease-out ${
-          settingsOpen || portfolioOpen || worldMapOpen
+          settingsOpen || portfolioOpen || worldMapOpen || watchlistOpen
             ? "scale-[0.96] opacity-60 pointer-events-none"
             : "scale-100 opacity-100"
         }`}
@@ -189,6 +194,7 @@ export function App() {
       {settingsOpen && <SettingsPage />}
       {portfolioOpen && <PortfolioPage />}
       {worldMapOpen && <WorldMapPage />}
+      {watchlistOpen && <WatchlistPage />}
 
       {/* Floating Auto-Update Pill */}
       {pendingUpdate && (

@@ -267,6 +267,15 @@ export async function fetchSentiment(): Promise<SentimentData> {
   };
 }
 
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!url) return;
+  if (isTauriEnv()) {
+    await invoke("open_external_url", { url });
+  } else {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
 export interface SymbolSearchResult {
   symbol: string;
   name: string;

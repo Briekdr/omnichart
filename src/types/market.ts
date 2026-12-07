@@ -36,6 +36,15 @@ export interface WatchlistItem {
   assetClass: AssetClass;
   price?: number;
   changePercent?: number;
+  addedPrice?: number;
+  addedAt?: number;
+}
+
+export interface WatchlistFolder {
+  id: string;
+  name: string;
+  items: WatchlistItem[];
+  createdAt: number;
 }
 
 export interface IndicatorConfig {

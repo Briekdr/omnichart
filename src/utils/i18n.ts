@@ -157,6 +157,25 @@ export interface Translations {
   later: string;
   checkUpdates: string;
   upToDate: string;
+
+  // Watchlist Page
+  watchlistTitle: string;
+  watchlistSubtitle: string;
+  filterInList: string;
+  sortBy: string;
+  sortName: string;
+  sortPrice: string;
+  sortChange: string;
+  openChart: string;
+  setAlert: string;
+  emptyWatchlist: string;
+  newFolderPlaceholder: string;
+  createFolder: string;
+  addedPrice: string;
+  sinceStart: string;
+  change24h: string;
+  noFoldersYet: string;
+  emptyFolderHint: string;
 }
 
 const NL: Translations = {
@@ -307,6 +326,24 @@ const NL: Translations = {
   later: "Later",
   checkUpdates: "Controleer op updates",
   upToDate: "Je gebruikt de nieuwste versie",
+
+  watchlistTitle: "Watchlist",
+  watchlistSubtitle: "Volg al je favoriete aandelen, crypto, forex en grondstoffen live.",
+  filterInList: "Filter in lijst...",
+  sortBy: "Sorteer",
+  sortName: "Naam",
+  sortPrice: "Prijs",
+  sortChange: "24u %",
+  openChart: "Grafiek",
+  setAlert: "Alert",
+  emptyWatchlist: "Geen items gevonden in deze folder.",
+  newFolderPlaceholder: "Nieuwe folder naam...",
+  createFolder: "Folder maken",
+  addedPrice: "Startkoers",
+  sinceStart: "Sinds start",
+  change24h: "24u %",
+  noFoldersYet: "Nog geen watchlist folders. Maak hierboven je eerste folder aan (bijv. Tech, België of Crypto).",
+  emptyFolderHint: "Deze folder is leeg. Voeg hierboven een bedrijf of crypto toe om hem vanaf nu te volgen.",
 };
 
 const EN: Translations = {
@@ -457,6 +494,24 @@ const EN: Translations = {
   later: "Later",
   checkUpdates: "Check for updates",
   upToDate: "You are on the latest version",
+
+  watchlistTitle: "Watchlist",
+  watchlistSubtitle: "Track all your favorite stocks, crypto, forex and commodities live.",
+  filterInList: "Filter list...",
+  sortBy: "Sort",
+  sortName: "Name",
+  sortPrice: "Price",
+  sortChange: "24h %",
+  openChart: "Chart",
+  setAlert: "Alert",
+  emptyWatchlist: "No items found in this folder.",
+  newFolderPlaceholder: "New folder name...",
+  createFolder: "Create folder",
+  addedPrice: "Start price",
+  sinceStart: "Since start",
+  change24h: "24h %",
+  noFoldersYet: "No watchlist folders yet. Create your first folder above (e.g. Tech, Europe or Crypto).",
+  emptyFolderHint: "This folder is empty. Add a stock or crypto above to track it from right now.",
 };
 
 const DE: Translations = {
@@ -607,6 +662,24 @@ const DE: Translations = {
   later: "Später",
   checkUpdates: "Nach Updates suchen",
   upToDate: "Du nutzt die neueste Version",
+
+  watchlistTitle: "Watchlist",
+  watchlistSubtitle: "Verfolge alle deine Lieblingsaktien, Krypto, Forex und Rohstoffe live.",
+  filterInList: "In Liste filtern...",
+  sortBy: "Sortieren",
+  sortName: "Name",
+  sortPrice: "Preis",
+  sortChange: "24h %",
+  openChart: "Chart",
+  setAlert: "Alarm",
+  emptyWatchlist: "Keine Einträge in diesem Ordner.",
+  newFolderPlaceholder: "Neuer Ordnername...",
+  createFolder: "Ordner erstellen",
+  addedPrice: "Startkurs",
+  sinceStart: "Seit Start",
+  change24h: "24h %",
+  noFoldersYet: "Noch keine Watchlist-Ordner. Erstelle oben deinen ersten Ordner.",
+  emptyFolderHint: "Dieser Ordner ist leer. Füge oben eine Aktie oder Krypto hinzu.",
 };
 
 const FR: Translations = {
@@ -757,6 +830,24 @@ const FR: Translations = {
   later: "Plus tard",
   checkUpdates: "Vérifier les mises à jour",
   upToDate: "Vous utilisez la dernière version",
+
+  watchlistTitle: "Watchlist",
+  watchlistSubtitle: "Suivez en direct vos actions, cryptos, forex et matières premières.",
+  filterInList: "Filtrer la liste...",
+  sortBy: "Trier",
+  sortName: "Nom",
+  sortPrice: "Prix",
+  sortChange: "24h %",
+  openChart: "Graphique",
+  setAlert: "Alerte",
+  emptyWatchlist: "Aucun élément dans ce dossier.",
+  newFolderPlaceholder: "Nom du nouveau dossier...",
+  createFolder: "Créer un dossier",
+  addedPrice: "Cours initial",
+  sinceStart: "Depuis ajout",
+  change24h: "24h %",
+  noFoldersYet: "Aucun dossier de watchlist. Créez votre premier dossier ci-dessus.",
+  emptyFolderHint: "Ce dossier est vide. Ajoutez une action ou crypto ci-dessus pour la suivre.",
 };
 
 export const TRANSLATIONS: Record<Language, Translations> = { nl: NL, en: EN, de: DE, fr: FR };
@@ -869,4 +960,64 @@ const SECTOR_MAP: Record<string, Record<Language, string>> = {
 
 export function translateSector(sector: string, lang: Language): string {
   return SECTOR_MAP[sector]?.[lang] ?? sector;
+}
+
+export function formatNewsTime(pubDate: string, lang: Language): string {
+  if (!pubDate) return "";
+  const d = new Date(pubDate);
+  if (isNaN(d.getTime())) return pubDate;
+
+  const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+  let ago = "";
+  if (diffSec < 60) {
+    ago =
+      lang === "nl"
+        ? "zojuist"
+        : lang === "de"
+        ? "gerade eben"
+        : lang === "fr"
+        ? "à l'instant"
+        : "just now";
+  } else if (diffSec < 3600) {
+    const m = Math.floor(diffSec / 60);
+    ago =
+      lang === "nl"
+        ? `${m} min geleden`
+        : lang === "de"
+        ? `vor ${m} Min.`
+        : lang === "fr"
+        ? `il y a ${m} min`
+        : `${m}m ago`;
+  } else if (diffSec < 86400) {
+    const h = Math.floor(diffSec / 3600);
+    ago =
+      lang === "nl"
+        ? `${h} uur geleden`
+        : lang === "de"
+        ? `vor ${h} Std.`
+        : lang === "fr"
+        ? `il y a ${h}h`
+        : `${h}h ago`;
+  } else {
+    const days = Math.floor(diffSec / 86400);
+    ago =
+      lang === "nl"
+        ? `${days}d geleden`
+        : lang === "de"
+        ? `vor ${days}T`
+        : lang === "fr"
+        ? `il y a ${days}j`
+        : `${days}d ago`;
+  }
+
+  const locale =
+    lang === "nl" ? "nl-NL" : lang === "de" ? "de-DE" : lang === "fr" ? "fr-FR" : "en-US";
+  const formatted = d.toLocaleString(locale, {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  return `${ago} • ${formatted}`;
 }
