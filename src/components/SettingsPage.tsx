@@ -262,34 +262,38 @@ export const SettingsPage: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Update Channel */}
+                {/* Beta Versions Toggle */}
                 <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5 space-y-4">
                   <div className="flex items-center justify-between gap-4">
                     <div>
                       <div className="text-sm font-medium">{t.updateChannelTitle}</div>
-                      <div className="text-xs text-[var(--oc-muted)] mt-0.5">
+                      <div className="text-xs text-[var(--oc-muted)] mt-0.5 max-w-md leading-relaxed">
                         {t.updateChannelDesc}
                       </div>
                     </div>
-                    <div className="flex gap-1 p-1 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)] shrink-0">
-                      {(["beta", "main"] as const).map((ch) => (
-                        <button
-                          key={ch}
-                          onClick={() => {
-                            setUpdateChannel(ch);
-                            setUpdateStatus(null);
-                            triggerSaved();
-                          }}
-                          className={`px-3.5 py-1 rounded-full text-xs capitalize transition ${
-                            updateChannel === ch
-                              ? "bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] font-medium"
-                              : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
-                          }`}
-                        >
-                          {ch}
-                        </button>
-                      ))}
-                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={updateChannel === "beta"}
+                      onClick={() => {
+                        setUpdateChannel(updateChannel === "beta" ? "main" : "beta");
+                        setUpdateStatus(null);
+                        triggerSaved();
+                      }}
+                      className={`relative w-12 h-7 rounded-full transition-colors duration-200 shrink-0 ${
+                        updateChannel === "beta"
+                          ? "bg-[var(--oc-accent)]"
+                          : "bg-[var(--oc-bg)] border border-[var(--oc-border)]"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-1 left-1 w-5 h-5 rounded-full transition-transform duration-200 ${
+                          updateChannel === "beta"
+                            ? "translate-x-5 bg-[var(--oc-accent-fg)]"
+                            : "translate-x-0 bg-[var(--oc-muted)]"
+                        }`}
+                      />
+                    </button>
                   </div>
 
                   <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--oc-border)]">

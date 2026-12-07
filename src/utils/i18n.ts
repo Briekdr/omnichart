@@ -299,8 +299,8 @@ const NL: Translations = {
   map2d: "2D Kaart",
   map3d: "3D Globe",
 
-  updateChannelTitle: "Update Kanaal",
-  updateChannelDesc: "Kies of de app automatisch updatet naar Beta of Main releases.",
+  updateChannelTitle: "Beta Versies",
+  updateChannelDesc: "Aan: altijd de nieuwste (mogelijk experimentele) versie downloaden. Uit: alleen updaten bij nieuwe stabiele Main releases.",
   updateAvailable: "Nieuwe OmniChart update beschikbaar",
   updateNow: "Updaten & Herstarten",
   updating: "Downloaden...",
@@ -449,8 +449,8 @@ const EN: Translations = {
   map2d: "2D Map",
   map3d: "3D Globe",
 
-  updateChannelTitle: "Update Channel",
-  updateChannelDesc: "Choose whether the app auto-updates from Beta or Main releases.",
+  updateChannelTitle: "Beta Versions",
+  updateChannelDesc: "On: always download the newest (possibly experimental) version. Off: only auto-update on new stable Main releases.",
   updateAvailable: "New OmniChart update available",
   updateNow: "Update & Restart",
   updating: "Downloading...",
@@ -599,8 +599,8 @@ const DE: Translations = {
   map2d: "2D Karte",
   map3d: "3D Globus",
 
-  updateChannelTitle: "Update-Kanal",
-  updateChannelDesc: "Wähle, ob die App automatisch von Beta oder Main aktualisiert.",
+  updateChannelTitle: "Beta-Versionen",
+  updateChannelDesc: "Ein: immer die neueste (evtl. experimentelle) Version laden. Aus: nur bei neuen stabilen Main-Releases updaten.",
   updateAvailable: "Neues OmniChart-Update verfügbar",
   updateNow: "Updaten & Neustarten",
   updating: "Wird geladen...",
@@ -749,8 +749,8 @@ const FR: Translations = {
   map2d: "Carte 2D",
   map3d: "Globe 3D",
 
-  updateChannelTitle: "Canal de Mise à Jour",
-  updateChannelDesc: "Choisissez les mises à jour automatiques Beta ou Main.",
+  updateChannelTitle: "Versions Bêta",
+  updateChannelDesc: "Activé : télécharger toujours la dernière version (expérimentale). Désactivé : mise à jour uniquement sur Main stable.",
   updateAvailable: "Nouvelle mise à jour OmniChart disponible",
   updateNow: "Mettre à jour & Redémarrer",
   updating: "Téléchargement...",
