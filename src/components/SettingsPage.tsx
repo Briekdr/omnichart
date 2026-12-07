@@ -6,12 +6,15 @@ import {
   CandlestickChart,
   Check,
   Database,
+  Download,
   Globe,
   Maximize2,
   Monitor,
   Palette,
+  RefreshCw,
   Trash2,
 } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useTerminalStore } from "../store/useTerminalStore";
 import { isTauriEnv } from "../services/marketData";
@@ -30,6 +33,8 @@ export const SettingsPage: React.FC = () => {
     setTheme,
     language,
     setLanguage,
+    updateChannel,
+    setUpdateChannel,
     aiSettings,
     updateAISettings,
     layout,
@@ -81,6 +86,14 @@ export const SettingsPage: React.FC = () => {
   const [activeSection, setActiveSection] = useState<SettingsSection>("general");
   const [savedNotice, setSavedNotice] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<{
+    checked: boolean;
+    available: boolean;
+    downloadUrl: string;
+    buildId: string;
+  } | null>(null);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
 
   const vw = typeof window !== "undefined" ? window.innerWidth : 1920;
   const vh = typeof window !== "undefined" ? window.innerHeight : 1080;
@@ -247,6 +260,106 @@ export const SettingsPage: React.FC = () => {
                     <Maximize2 className="w-3.5 h-3.5" />
                     <span>{t.toggleF11}</span>
                   </button>
+                </div>
+
+                {/* Update Channel */}
+                <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-medium">{t.updateChannelTitle}</div>
+                      <div className="text-xs text-[var(--oc-muted)] mt-0.5">
+                        {t.updateChannelDesc}
+                      </div>
+                    </div>
+                    <div className="flex gap-1 p-1 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)] shrink-0">
+                      {(["beta", "main"] as const).map((ch) => (
+                        <button
+                          key={ch}
+                          onClick={() => {
+                            setUpdateChannel(ch);
+                            setUpdateStatus(null);
+                            triggerSaved();
+                          }}
+                          className={`px-3.5 py-1 rounded-full text-xs capitalize transition ${
+                            updateChannel === ch
+                              ? "bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] font-medium"
+                              : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
+                          }`}
+                        >
+                          {ch}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--oc-border)]">
+                    <div className="text-xs text-[var(--oc-muted)]">
+                      {updateStatus?.checked
+                        ? updateStatus.available
+                          ? t.updateAvailable
+                          : t.upToDate
+                        : `GitHub: Briekdr/omnichart (${updateChannel}-latest)`}
+                    </div>
+
+                    {updateStatus?.available ? (
+                      <button
+                        disabled={installingUpdate}
+                        onClick={async () => {
+                          if (!isTauriEnv()) return;
+                          setInstallingUpdate(true);
+                          localStorage.setItem(
+                            "omnichart_build_id",
+                            updateStatus.buildId
+                          );
+                          await invoke("download_and_install_update", {
+                            downloadUrl: updateStatus.downloadUrl,
+                          }).catch(() => setInstallingUpdate(false));
+                        }}
+                        className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] text-xs font-semibold transition shrink-0"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{installingUpdate ? t.updating : t.updateNow}</span>
+                      </button>
+                    ) : (
+                      <button
+                        disabled={checkingUpdate}
+                        onClick={async () => {
+                          if (!isTauriEnv()) return;
+                          setCheckingUpdate(true);
+                          try {
+                            const cur =
+                              localStorage.getItem("omnichart_build_id") ?? null;
+                            const res = await invoke<{
+                              available: boolean;
+                              download_url: string;
+                              build_id: string;
+                            }>("check_for_update", {
+                              channel: updateChannel,
+                              currentBuildId: cur,
+                            });
+                            setUpdateStatus({
+                              checked: true,
+                              available: Boolean(
+                                res.download_url && res.build_id !== cur
+                              ),
+                              downloadUrl: res.download_url,
+                              buildId: res.build_id,
+                            });
+                          } finally {
+                            setCheckingUpdate(false);
+                          }
+                        }}
+                        className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[var(--oc-elevated)] hover:opacity-90 border border-[var(--oc-border)] text-xs font-medium transition shrink-0"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${
+                            checkingUpdate ? "animate-spin" : ""
+                          }`}
+                        />
+                        <span>{t.checkUpdates}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             )}

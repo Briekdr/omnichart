@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { Download, X } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauriEnv } from "./services/marketData";
 import { useTerminalStore } from "./store/useTerminalStore";
+import { TRANSLATIONS } from "./utils/i18n";
 import { TopBar } from "./components/TopBar";
 import { DrawingToolbar } from "./components/DrawingToolbar";
 import { ChartPane } from "./components/ChartPane";
@@ -14,8 +16,43 @@ import { WorldMapPage } from "./components/WorldMapPage";
 import { StartupSplash } from "./components/StartupSplash";
 
 export function App() {
-  const { activeView, previousView, layout, panes, toasts, dismissToast, showRightPanel } = useTerminalStore();
+  const { activeView, previousView, layout, panes, toasts, dismissToast, showRightPanel, language, updateChannel } = useTerminalStore();
+  const t = TRANSLATIONS[language];
   const [showSplash, setShowSplash] = useState(true);
+  const [pendingUpdate, setPendingUpdate] = useState<{
+    downloadUrl: string;
+    buildId: string;
+  } | null>(null);
+  const [updatingApp, setUpdatingApp] = useState(false);
+
+  // Silent background check for GitHub release updates on startup
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    const timer = window.setTimeout(async () => {
+      try {
+        const cur = localStorage.getItem("omnichart_build_id");
+        const res = await invoke<{
+          available: boolean;
+          download_url: string;
+          build_id: string;
+        }>("check_for_update", {
+          channel: updateChannel,
+          currentBuildId: cur,
+        });
+        if (!cur && res.build_id) {
+          localStorage.setItem("omnichart_build_id", res.build_id);
+        } else if (res.available && res.download_url) {
+          setPendingUpdate({
+            downloadUrl: res.download_url,
+            buildId: res.build_id,
+          });
+        }
+      } catch {
+        // offline or private repo
+      }
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [updateChannel]);
   const [leftWidth, setLeftWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem("omnichart_left_width"));
     return saved >= 48 && saved <= 240 ? saved : 52;
@@ -152,6 +189,35 @@ export function App() {
       {settingsOpen && <SettingsPage />}
       {portfolioOpen && <PortfolioPage />}
       {worldMapOpen && <WorldMapPage />}
+
+      {/* Floating Auto-Update Pill */}
+      {pendingUpdate && (
+        <div className="fixed bottom-5 right-6 z-50 flex items-center gap-3 px-4 py-2.5 rounded-full bg-[var(--oc-surface)] border border-[var(--oc-accent)] shadow-2xl text-xs">
+          <span className="font-medium text-[var(--oc-text)]">
+            {t.updateAvailable}
+          </span>
+          <button
+            disabled={updatingApp}
+            onClick={async () => {
+              setUpdatingApp(true);
+              localStorage.setItem("omnichart_build_id", pendingUpdate.buildId);
+              await invoke("download_and_install_update", {
+                downloadUrl: pendingUpdate.downloadUrl,
+              }).catch(() => setUpdatingApp(false));
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] font-semibold hover:opacity-90 transition"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{updatingApp ? t.updating : t.updateNow}</span>
+          </button>
+          <button
+            onClick={() => setPendingUpdate(null)}
+            className="text-[var(--oc-muted)] hover:text-[var(--oc-text)] px-1"
+          >
+            {t.later}
+          </button>
+        </div>
+      )}
 
       {/* Live Price Alert Toasts */}
       {toasts.length > 0 && (

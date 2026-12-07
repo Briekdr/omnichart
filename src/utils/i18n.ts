@@ -147,6 +147,16 @@ export interface Translations {
   clickCountryHint: string;
   map2d: string;
   map3d: string;
+
+  // Updates
+  updateChannelTitle: string;
+  updateChannelDesc: string;
+  updateAvailable: string;
+  updateNow: string;
+  updating: string;
+  later: string;
+  checkUpdates: string;
+  upToDate: string;
 }
 
 const NL: Translations = {
@@ -288,6 +298,15 @@ const NL: Translations = {
   clickCountryHint: "Klik op een groen of rood land om de grafiek te openen",
   map2d: "2D Kaart",
   map3d: "3D Globe",
+
+  updateChannelTitle: "Update Kanaal",
+  updateChannelDesc: "Kies of de app automatisch updatet naar Beta of Main releases.",
+  updateAvailable: "Nieuwe OmniChart update beschikbaar",
+  updateNow: "Updaten & Herstarten",
+  updating: "Downloaden...",
+  later: "Later",
+  checkUpdates: "Controleer op updates",
+  upToDate: "Je gebruikt de nieuwste versie",
 };
 
 const EN: Translations = {
@@ -429,6 +448,15 @@ const EN: Translations = {
   clickCountryHint: "Click any green or red country to open its chart",
   map2d: "2D Map",
   map3d: "3D Globe",
+
+  updateChannelTitle: "Update Channel",
+  updateChannelDesc: "Choose whether the app auto-updates from Beta or Main releases.",
+  updateAvailable: "New OmniChart update available",
+  updateNow: "Update & Restart",
+  updating: "Downloading...",
+  later: "Later",
+  checkUpdates: "Check for updates",
+  upToDate: "You are on the latest version",
 };
 
 const DE: Translations = {
@@ -570,6 +598,15 @@ const DE: Translations = {
   clickCountryHint: "Klicke auf ein grünes oder rotes Land, um den Chart zu öffnen",
   map2d: "2D Karte",
   map3d: "3D Globus",
+
+  updateChannelTitle: "Update-Kanal",
+  updateChannelDesc: "Wähle, ob die App automatisch von Beta oder Main aktualisiert.",
+  updateAvailable: "Neues OmniChart-Update verfügbar",
+  updateNow: "Updaten & Neustarten",
+  updating: "Wird geladen...",
+  later: "Später",
+  checkUpdates: "Nach Updates suchen",
+  upToDate: "Du nutzt die neueste Version",
 };
 
 const FR: Translations = {
@@ -711,6 +748,15 @@ const FR: Translations = {
   clickCountryHint: "Cliquez sur un pays vert ou rouge pour ouvrir son graphique",
   map2d: "Carte 2D",
   map3d: "Globe 3D",
+
+  updateChannelTitle: "Canal de Mise à Jour",
+  updateChannelDesc: "Choisissez les mises à jour automatiques Beta ou Main.",
+  updateAvailable: "Nouvelle mise à jour OmniChart disponible",
+  updateNow: "Mettre à jour & Redémarrer",
+  updating: "Téléchargement...",
+  later: "Plus tard",
+  checkUpdates: "Vérifier les mises à jour",
+  upToDate: "Vous utilisez la dernière version",
 };
 
 export const TRANSLATIONS: Record<Language, Translations> = { nl: NL, en: EN, de: DE, fr: FR };

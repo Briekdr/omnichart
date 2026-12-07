@@ -21,6 +21,7 @@ import { Language } from "../utils/i18n";
 
 export type RightPanelTab = "watchlist" | "news" | "alerts" | "ai";
 export type ActiveView = "home" | "terminal" | "settings" | "portfolio" | "worldmap";
+export type UpdateChannel = "main" | "beta";
 
 const DEFAULT_WATCHLIST: WatchlistItem[] = [
   { symbol: "BTCUSDT", name: "Bitcoin / USDT", assetClass: "crypto" },
@@ -122,6 +123,7 @@ interface TerminalState {
   portfolioOrigin: { x: number; y: number } | null;
   theme: ThemeId;
   language: Language;
+  updateChannel: UpdateChannel;
   layout: LayoutMode;
   panes: ChartPaneConfig[];
   activePaneId: string;
@@ -140,6 +142,7 @@ interface TerminalState {
   setActiveView: (view: ActiveView) => void;
   setTheme: (theme: ThemeId) => void;
   setLanguage: (lang: Language) => void;
+  setUpdateChannel: (channel: UpdateChannel) => void;
   openSettings: (origin?: { x: number; y: number }) => void;
   closeSettings: () => void;
   openPortfolio: (origin?: { x: number; y: number }) => void;
@@ -202,6 +205,7 @@ function playAlertChime() {
 
 const initialTheme = loadFromStorage<ThemeId>("omnichart_theme", "navy");
 const initialLanguage = loadFromStorage<Language>("omnichart_language", "nl");
+const initialChannel = loadFromStorage<UpdateChannel>("omnichart_channel", "beta");
 applyThemeToDocument(initialTheme);
 
 export const useTerminalStore = create<TerminalState>((set, get) => ({
@@ -211,6 +215,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   portfolioOrigin: null,
   theme: initialTheme,
   language: initialLanguage,
+  updateChannel: initialChannel,
   layout: loadFromStorage<LayoutMode>("omnichart_layout", "1"),
   panes: loadFromStorage<ChartPaneConfig[]>("omnichart_panes", DEFAULT_PANES),
   activePaneId: "pane-1",
@@ -237,6 +242,11 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   setLanguage: (language) => {
     saveToStorage("omnichart_language", language);
     set({ language });
+  },
+
+  setUpdateChannel: (updateChannel) => {
+    saveToStorage("omnichart_channel", updateChannel);
+    set({ updateChannel });
   },
 
   openSettings: (origin) => {

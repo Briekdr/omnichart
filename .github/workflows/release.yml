@@ -1,0 +1,56 @@
+name: Build & Publish OmniChart
+
+on:
+  push:
+    branches:
+      - main
+      - beta
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build OmniChart standalone exe
+        env:
+          OMNICHART_BUILD_SHA: ${{ github.sha }}
+        run: npm run tauri build -- --no-bundle
+
+      - name: Generate version metadata
+        shell: pwsh
+        run: |
+          $branch = "${{ github.ref_name }}"
+          $meta = @{
+            version = "1.0.0"
+            channel = $branch
+            sha = "${{ github.sha }}"
+            built_at = (Get-Date).ToUniversalTime().ToString("o")
+          } | ConvertTo-Json
+          $meta | Out-File -FilePath "version.json" -Encoding utf8
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}-latest
+          name: OmniChart (${{ github.ref_name }})
+          prerelease: ${{ github.ref_name == 'beta' }}
+          files: |
+            src-tauri/target/release/omnichart.exe
+            version.json

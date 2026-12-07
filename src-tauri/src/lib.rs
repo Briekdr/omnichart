@@ -42,6 +42,15 @@ pub struct SymbolSearchResult {
     pub quote_type: String,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct UpdateInfo {
+    pub available: bool,
+    pub release_tag: String,
+    pub published_at: String,
+    pub download_url: String,
+    pub build_id: String,
+}
+
 fn build_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
@@ -492,6 +501,148 @@ async fn fetch_symbol_sectors(
     Ok(map)
 }
 
+#[tauri::command]
+async fn check_for_update(
+    channel: String,
+    current_build_id: Option<String>,
+) -> Result<UpdateInfo, String> {
+    let clean_channel = if channel == "main" { "main" } else { "beta" };
+    let tag = format!("{}-latest", clean_channel);
+    let url = format!(
+        "https://api.github.com/repos/Briekdr/omnichart/releases/tags/{}",
+        tag
+    );
+
+    let client = build_client()?;
+    let resp = client
+        .get(&url)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("Update check netwerkfout: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Ok(UpdateInfo {
+            available: false,
+            release_tag: tag,
+            published_at: String::new(),
+            download_url: String::new(),
+            build_id: String::new(),
+        });
+    }
+
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Update JSON fout: {}", e))?;
+
+    let published_at = json
+        .get("published_at")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let release_id = json
+        .get("id")
+        .and_then(|v| v.as_u64())
+        .map(|n| n.to_string())
+        .unwrap_or_default();
+
+    let build_id = format!("{}:{}", release_id, published_at);
+
+    let mut download_url = String::new();
+    if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
+        for asset in assets {
+            let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            if name.eq_ignore_ascii_case("omnichart.exe") {
+                download_url = asset
+                    .get("browser_download_url")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                break;
+            }
+        }
+    }
+
+    let local_sha = option_env!("OMNICHART_BUILD_SHA").unwrap_or("");
+    let is_new = !download_url.is_empty()
+        && match current_build_id {
+            Some(ref cur) if !cur.is_empty() => cur != &build_id,
+            _ => !local_sha.is_empty(), // only auto-prompt if we know or have stored build_id
+        };
+
+    Ok(UpdateInfo {
+        available: is_new,
+        release_tag: tag,
+        published_at,
+        download_url,
+        build_id,
+    })
+}
+
+#[tauri::command]
+async fn download_and_install_update(
+    app: tauri::AppHandle,
+    download_url: String,
+) -> Result<(), String> {
+    if download_url.trim().is_empty() {
+        return Err("Geen download URL beschikbaar".to_string());
+    }
+
+    let client = reqwest::Client::builder()
+        .user_agent("OmniChart-Updater/1.0")
+        .timeout(std::time::Duration::from_secs(180))
+        .build()
+        .map_err(|e| format!("HTTP client fout: {}", e))?;
+
+    let resp = client
+        .get(&download_url)
+        .send()
+        .await
+        .map_err(|e| format!("Download mislukt: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("Download HTTP fout: {}", resp.status()));
+    }
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Kon update niet lezen: {}", e))?;
+
+    if bytes.len() < 1_000_000 {
+        return Err("Gedownload bestand is ongeldig (te klein)".to_string());
+    }
+
+    let current_exe = std::env::current_exe()
+        .map_err(|e| format!("Kon huidige exe-pad niet bepalen: {}", e))?;
+    let temp_dir = std::env::temp_dir();
+    let new_exe = temp_dir.join("omnichart_update.exe");
+    let bat_path = temp_dir.join("omnichart_apply_update.bat");
+
+    std::fs::write(&new_exe, &bytes)
+        .map_err(|e| format!("Kon update niet wegschrijven: {}", e))?;
+
+    let script = format!(
+        "@echo off\r\ntimeout /t 2 /nobreak >nul\r\nmove /y \"{}\" \"{}\"\r\nstart \"\" \"{}\"\r\ndel \"%~f0\"\r\n",
+        new_exe.display(),
+        current_exe.display(),
+        current_exe.display()
+    );
+
+    std::fs::write(&bat_path, script)
+        .map_err(|e| format!("Kon update-script niet maken: {}", e))?;
+
+    std::process::Command::new("cmd")
+        .args(["/C", "start", "/min", "", &bat_path.to_string_lossy()])
+        .spawn()
+        .map_err(|e| format!("Kon updater niet starten: {}", e))?;
+
+    app.exit(0);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -501,7 +652,9 @@ pub fn run() {
             fetch_market_news,
             fetch_fear_greed,
             search_symbols,
-            fetch_symbol_sectors
+            fetch_symbol_sectors,
+            check_for_update,
+            download_and_install_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running OmniChart");
