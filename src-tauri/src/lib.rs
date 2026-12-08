@@ -278,6 +278,37 @@ async fn fetch_yahoo_candles(
         }
     }
 
+    // Filter isolated intraday bad ticks / opening auction spikes (e.g., LSE IOB 0QXR.IL)
+    if interval != "1d" && interval != "1wk" && candles.len() >= 5 {
+        for i in 1..candles.len() - 1 {
+            let prev_c = candles[i - 1].close;
+            let next_c = candles[i + 1].close;
+            if prev_c > 0.0 && next_c > 0.0 && ((prev_c - next_c).abs() / prev_c) < 0.12 {
+                let anchor = (prev_c + next_c) * 0.5;
+                let c = &mut candles[i];
+                let bad_body = c.close > anchor * 1.35
+                    || c.close < anchor * 0.65
+                    || c.open > anchor * 1.35
+                    || c.open < anchor * 0.65;
+                if bad_body {
+                    c.open = prev_c;
+                    c.close = anchor;
+                    c.high = prev_c.max(anchor);
+                    c.low = prev_c.min(anchor);
+                } else {
+                    let body_top = c.open.max(c.close);
+                    let body_bot = c.open.min(c.close);
+                    if c.high > anchor * 1.35 {
+                        c.high = body_top * 1.03;
+                    }
+                    if c.low < anchor * 0.65 {
+                        c.low = body_bot * 0.97;
+                    }
+                }
+            }
+        }
+    }
+
     Ok(candles)
 }
 
@@ -732,8 +763,6 @@ async fn check_for_update(
         .map(|n| n.to_string())
         .unwrap_or_default();
 
-    let build_id = format!("{}:{}", release_id, published_at);
-
     let mut download_url = String::new();
     let mut asset_updated_at = String::new();
     if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
@@ -760,18 +789,19 @@ async fn check_for_update(
     } else {
         &published_at
     };
+    let build_id = format!("{}:{}", release_id, remote_ts_str);
     let remote_unix = parse_iso8601_unix(remote_ts_str).unwrap_or(0);
     let local_unix: u64 = option_env!("OMNICHART_BUILD_UNIX")
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
 
-    // Primary check: embedded compile timestamp vs GitHub release timestamp (+120s upload grace)
-    let is_newer_by_time = local_unix > 0 && remote_unix > local_unix.saturating_add(120);
-    let is_newer_by_id = match current_build_id {
-        Some(ref cur) if !cur.is_empty() && local_unix == 0 => cur != &build_id,
-        _ => false,
-    };
-    let is_new = !download_url.is_empty() && (is_newer_by_time || is_newer_by_id);
+    // Prevent loop: if this exact asset timestamp was already installed OR is within 10m compile/upload window
+    let already_installed_this_asset = current_build_id
+        .as_deref()
+        .map(|cur| !cur.is_empty() && cur == build_id)
+        .unwrap_or(false);
+    let is_newer_by_time = local_unix > 0 && remote_unix > local_unix.saturating_add(600);
+    let is_new = !download_url.is_empty() && !already_installed_this_asset && is_newer_by_time;
 
     Ok(UpdateInfo {
         available: is_new,
@@ -847,7 +877,7 @@ async fn download_and_install_update(
         .map_err(|e| format!("Kon update niet wegschrijven: {}", e))?;
 
     let script = format!(
-        "@echo off\r\nset \"SRC={}\"\r\nset \"DST={}\"\r\nset /a tries=0\r\n:retry\r\ntimeout /t 1 /nobreak >nul\r\nmove /y \"%SRC%\" \"%DST%\" >nul 2>&1\r\nif not errorlevel 1 goto launched\r\nset /a tries+=1\r\nif %tries% LSS 15 goto retry\r\n:launched\r\nstart \"\" \"%DST%\"\r\ndel \"%~f0\"\r\n",
+        "@echo off\r\nset \"SRC={}\"\r\nset \"DST={}\"\r\nset /a tries=0\r\n:retry\r\ntimeout /t 1 /nobreak >nul\r\ncopy /y \"%SRC%\" \"%DST%\" >nul 2>&1\r\nif not errorlevel 1 goto launched\r\nset /a tries+=1\r\nif %tries% LSS 15 goto retry\r\n:launched\r\ndel \"%SRC%\" >nul 2>&1\r\nstart \"\" \"%DST%\"\r\ndel \"%~f0\"\r\n",
         new_exe.display(),
         current_exe.display()
     );
