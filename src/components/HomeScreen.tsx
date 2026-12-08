@@ -37,6 +37,22 @@ const MACRO_EVENTS = [
   { time: "14:30", region: "US", title: "Non-Farm Payrolls" },
 ];
 
+const LiveClock: React.FC = () => {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const tmr = window.setInterval(() => setNow(new Date()), 5000);
+    return () => clearInterval(tmr);
+  }, []);
+  return (
+    <span className="font-mono text-[var(--oc-text)]">
+      {now.toLocaleTimeString("nl-NL", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })}
+    </span>
+  );
+};
+
 export const HomeScreen: React.FC = () => {
   const {
     language,
@@ -64,7 +80,6 @@ export const HomeScreen: React.FC = () => {
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SymbolSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
-  const [now, setNow] = useState(new Date());
   const [sentiment, setSentiment] = useState<SentimentData | null>(null);
   const [news, setNews] = useState<NewsItem[]>([]);
   const [activeCategory, setActiveCategory] = useState<
@@ -73,11 +88,6 @@ export const HomeScreen: React.FC = () => {
   const [feedTab, setFeedTab] = useState<"news" | "macro">("news");
 
   const activePane = panes.find((p) => p.id === activePaneId) ?? panes[0];
-
-  useEffect(() => {
-    const tmr = window.setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(tmr);
-  }, []);
 
   useEffect(() => {
     const q = query.trim();
@@ -176,12 +186,7 @@ export const HomeScreen: React.FC = () => {
             <span className="w-2 h-2 rounded-full bg-[#089981]" />
             <span>{t.live}</span>
             <span className="opacity-30">•</span>
-            <span className="font-mono text-[var(--oc-text)]">
-              {now.toLocaleTimeString("nl-NL", {
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </span>
+            <LiveClock />
           </div>
 
           <button
