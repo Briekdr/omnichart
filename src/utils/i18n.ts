@@ -176,6 +176,16 @@ export interface Translations {
   change24h: string;
   noFoldersYet: string;
   emptyFolderHint: string;
+
+  // Company Dashboard
+  openProChart: string;
+  addToWatchlist: string;
+  dayRange: string;
+  week52Range: string;
+  prevClose: string;
+  volumeLabel: string;
+  technicalSnapshot: string;
+  companyNews: string;
 }
 
 const NL: Translations = {
@@ -191,7 +201,7 @@ const NL: Translations = {
   settings: "Instellingen",
   terminal: "Terminal",
   heroTitle: "Waar wil je naar kijken?",
-  searchPlaceholder: "Zoek bedrijf of ticker — bijv. Syensqo, ASML, NVDA, BTCUSDT...",
+  searchPlaceholder: "Zoek bedrijf of ticker...",
   searching: "Zoeken...",
   aiAnalyst: "AI Analist",
   alerts: "Alerts",
@@ -344,6 +354,15 @@ const NL: Translations = {
   change24h: "24u %",
   noFoldersYet: "Nog geen watchlist folders. Maak hierboven je eerste folder aan (bijv. Tech, België of Crypto).",
   emptyFolderHint: "Deze folder is leeg. Voeg hierboven een bedrijf of crypto toe om hem vanaf nu te volgen.",
+
+  openProChart: "Open Pro Grafiek",
+  addToWatchlist: "+ Watchlist",
+  dayRange: "Dagbereik",
+  week52Range: "52-Week Bereik",
+  prevClose: "Vorige sluiting",
+  volumeLabel: "Volume",
+  technicalSnapshot: "AI Technische Analyse",
+  companyNews: "Bedrijfsnieuws",
 };
 
 const EN: Translations = {
@@ -359,7 +378,7 @@ const EN: Translations = {
   settings: "Settings",
   terminal: "Terminal",
   heroTitle: "What would you like to view?",
-  searchPlaceholder: "Search company or ticker — e.g. Syensqo, ASML, NVDA, BTCUSDT...",
+  searchPlaceholder: "Search company or ticker...",
   searching: "Searching...",
   aiAnalyst: "AI Analyst",
   alerts: "Alerts",
@@ -512,6 +531,15 @@ const EN: Translations = {
   change24h: "24h %",
   noFoldersYet: "No watchlist folders yet. Create your first folder above (e.g. Tech, Europe or Crypto).",
   emptyFolderHint: "This folder is empty. Add a stock or crypto above to track it from right now.",
+
+  openProChart: "Open Pro Chart",
+  addToWatchlist: "+ Watchlist",
+  dayRange: "Day Range",
+  week52Range: "52-Week Range",
+  prevClose: "Previous Close",
+  volumeLabel: "Volume",
+  technicalSnapshot: "AI Technical Snapshot",
+  companyNews: "Company News",
 };
 
 const DE: Translations = {
@@ -527,7 +555,7 @@ const DE: Translations = {
   settings: "Einstellungen",
   terminal: "Terminal",
   heroTitle: "Was möchtest du ansehen?",
-  searchPlaceholder: "Firma oder Ticker suchen — z.B. Syensqo, ASML, NVDA, BTCUSDT...",
+  searchPlaceholder: "Firma oder Ticker suchen...",
   searching: "Suche...",
   aiAnalyst: "KI-Analyst",
   alerts: "Alarme",
@@ -680,6 +708,15 @@ const DE: Translations = {
   change24h: "24h %",
   noFoldersYet: "Noch keine Watchlist-Ordner. Erstelle oben deinen ersten Ordner.",
   emptyFolderHint: "Dieser Ordner ist leer. Füge oben eine Aktie oder Krypto hinzu.",
+
+  openProChart: "Pro-Chart öffnen",
+  addToWatchlist: "+ Watchlist",
+  dayRange: "Tagesspanne",
+  week52Range: "52-Wochen-Spanne",
+  prevClose: "Vortagesschluss",
+  volumeLabel: "Volumen",
+  technicalSnapshot: "KI-Technik-Überblick",
+  companyNews: "Unternehmensnews",
 };
 
 const FR: Translations = {
@@ -695,7 +732,7 @@ const FR: Translations = {
   settings: "Paramètres",
   terminal: "Terminal",
   heroTitle: "Que souhaitez-vous consulter ?",
-  searchPlaceholder: "Rechercher société ou ticker — ex. Syensqo, ASML, NVDA, BTCUSDT...",
+  searchPlaceholder: "Rechercher société ou ticker...",
   searching: "Recherche...",
   aiAnalyst: "Analyste IA",
   alerts: "Alertes",
@@ -848,6 +885,15 @@ const FR: Translations = {
   change24h: "24h %",
   noFoldersYet: "Aucun dossier de watchlist. Créez votre premier dossier ci-dessus.",
   emptyFolderHint: "Ce dossier est vide. Ajoutez une action ou crypto ci-dessus pour la suivre.",
+
+  openProChart: "Ouvrir Graphique Pro",
+  addToWatchlist: "+ Watchlist",
+  dayRange: "Variation du jour",
+  week52Range: "52 Semaines",
+  prevClose: "Clôture préc.",
+  volumeLabel: "Volume",
+  technicalSnapshot: "Analyse Technique IA",
+  companyNews: "Actualités",
 };
 
 export const TRANSLATIONS: Record<Language, Translations> = { nl: NL, en: EN, de: DE, fr: FR };

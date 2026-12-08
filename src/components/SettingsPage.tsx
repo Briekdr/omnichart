@@ -7,11 +7,14 @@ import {
   Check,
   Database,
   Download,
+  Eye,
+  EyeOff,
   Globe,
   Maximize2,
   Monitor,
   Palette,
   RefreshCw,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
@@ -23,7 +26,45 @@ import { LANGUAGE_OPTIONS, TRANSLATIONS } from "../utils/i18n";
 
 type SettingsSection = "general" | "themes" | "ai" | "charts" | "data";
 
-const THEME_ORDER: ThemeId[] = ["navy", "forest", "mint", "bw", "white-blue"];
+const THEME_ORDER: ThemeId[] = ["navy", "forest", "oxblood", "mint", "bw", "white-blue"];
+
+const AI_PRESETS = [
+  {
+    id: "gemini",
+    label: "Google Gemini",
+    apiUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "gemini-3.5-flash",
+    placeholder: "AIza...",
+  },
+  {
+    id: "openai",
+    label: "OpenAI",
+    apiUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    placeholder: "sk-...",
+  },
+  {
+    id: "groq",
+    label: "Groq (Gratis)",
+    apiUrl: "https://api.groq.com/openai/v1",
+    model: "llama-3.3-70b-versatile",
+    placeholder: "gsk_...",
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    apiUrl: "https://openrouter.ai/api/v1",
+    model: "anthropic/claude-3.5-sonnet",
+    placeholder: "sk-or-...",
+  },
+  {
+    id: "ollama",
+    label: "Ollama (Lokaal)",
+    apiUrl: "http://localhost:11434/v1",
+    model: "llama3.2",
+    placeholder: "Niet nodig",
+  },
+];
 
 export const SettingsPage: React.FC = () => {
   const {
@@ -87,6 +128,11 @@ export const SettingsPage: React.FC = () => {
   const [savedNotice, setSavedNotice] = useState(false);
   const [closing, setClosing] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [aiTestStatus, setAiTestStatus] = useState<
+    { ok: boolean; msg: string } | null
+  >(null);
+  const [testingAi, setTestingAi] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<{
     checked: boolean;
     available: boolean;
@@ -474,53 +520,195 @@ export const SettingsPage: React.FC = () => {
                 </div>
 
                 {aiSettings.provider === "openai-compatible" && (
-                  <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5 space-y-4 text-xs">
-                    <div>
-                      <label className="block text-[var(--oc-muted)] mb-1.5">
-                        API Base URL
-                      </label>
-                      <input
-                        type="text"
-                        value={aiSettings.apiUrl}
-                        onChange={(e) => {
-                          updateAISettings({ apiUrl: e.target.value });
-                          triggerSaved();
-                        }}
-                        placeholder="https://api.openai.com/v1"
-                        className="w-full bg-[var(--oc-bg)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-2xl px-4 py-2.5 text-[var(--oc-text)] font-mono outline-none"
-                      />
+                  <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-6 space-y-5 text-xs">
+                    {/* Step 1: 1-Click Provider Presets */}
+                    <div className="space-y-2">
+                      <div className="text-[var(--oc-muted)] font-medium">
+                        {language === "nl"
+                          ? "1. Kies je aanbieder (vult URL & model automatisch in)"
+                          : "1. Choose provider (auto-fills URL & model)"}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {AI_PRESETS.map((p) => {
+                          const active =
+                            aiSettings.apiUrl.replace(/\/$/, "") === p.apiUrl;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => {
+                                updateAISettings({
+                                  apiUrl: p.apiUrl,
+                                  model: p.model,
+                                });
+                                setAiTestStatus(null);
+                                triggerSaved();
+                              }}
+                              className={`px-3.5 py-2 rounded-full border text-xs font-medium transition ${
+                                active
+                                  ? "bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] border-transparent font-semibold"
+                                  : "bg-[var(--oc-elevated)] border-[var(--oc-border)] text-[var(--oc-text)] hover:border-[var(--oc-accent)]/50"
+                              }`}
+                            >
+                              {p.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
+                    {/* Step 2: API Key */}
                     <div>
-                      <label className="block text-[var(--oc-muted)] mb-1.5">
-                        {t.modelName}
+                      <label className="block text-[var(--oc-muted)] font-medium mb-1.5">
+                        {language === "nl"
+                          ? "2. Plak je API-sleutel (niet nodig voor Ollama)"
+                          : "2. Paste your API key (optional for local Ollama)"}
                       </label>
-                      <input
-                        type="text"
-                        value={aiSettings.model}
-                        onChange={(e) => {
-                          updateAISettings({ model: e.target.value });
-                          triggerSaved();
-                        }}
-                        placeholder="gpt-4o-mini"
-                        className="w-full bg-[var(--oc-bg)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-2xl px-4 py-2.5 text-[var(--oc-text)] font-mono outline-none"
-                      />
+                      <div className="relative">
+                        <input
+                          type={showApiKey ? "text" : "password"}
+                          value={aiSettings.apiKey}
+                          onChange={(e) => {
+                            updateAISettings({ apiKey: e.target.value });
+                            setAiTestStatus(null);
+                            triggerSaved();
+                          }}
+                          placeholder={
+                            AI_PRESETS.find(
+                              (p) =>
+                                p.apiUrl === aiSettings.apiUrl.replace(/\/$/, "")
+                            )?.placeholder || "sk-..."
+                          }
+                          className="w-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-2xl pl-4 pr-11 py-2.5 text-[var(--oc-text)] font-mono outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowApiKey((v) => !v)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--oc-muted)] hover:text-[var(--oc-text)] p-1"
+                        >
+                          {showApiKey ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
                     </div>
 
-                    <div>
-                      <label className="block text-[var(--oc-muted)] mb-1.5">
-                        {t.apiKeyLabel}
-                      </label>
-                      <input
-                        type="password"
-                        value={aiSettings.apiKey}
-                        onChange={(e) => {
-                          updateAISettings({ apiKey: e.target.value });
-                          triggerSaved();
+                    {/* Step 3: URL & Model (Side-by-side) */}
+                    <div className="grid sm:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-[var(--oc-muted)] mb-1.5">
+                          {t.modelName}
+                        </label>
+                        <input
+                          type="text"
+                          value={aiSettings.model}
+                          onChange={(e) => {
+                            updateAISettings({ model: e.target.value });
+                            setAiTestStatus(null);
+                            triggerSaved();
+                          }}
+                          placeholder="gemini-3.5-flash"
+                          className="w-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-2xl px-4 py-2.5 text-[var(--oc-text)] font-mono outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[var(--oc-muted)] mb-1.5">
+                          API Base URL
+                        </label>
+                        <input
+                          type="text"
+                          value={aiSettings.apiUrl}
+                          onChange={(e) => {
+                            updateAISettings({ apiUrl: e.target.value });
+                            setAiTestStatus(null);
+                            triggerSaved();
+                          }}
+                          placeholder="https://api.openai.com/v1"
+                          className="w-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-2xl px-4 py-2.5 text-[var(--oc-text)] font-mono outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Test Connection Button */}
+                    <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
+                      <button
+                        type="button"
+                        disabled={testingAi}
+                        onClick={async () => {
+                          setTestingAi(true);
+                          setAiTestStatus(null);
+                          try {
+                            const base = aiSettings.apiUrl.replace(/\/$/, "");
+                            const url = base.endsWith("/chat/completions")
+                              ? base
+                              : `${base}/chat/completions`;
+                            const headers: Record<string, string> = {
+                              "Content-Type": "application/json",
+                            };
+                            if (aiSettings.apiKey.trim()) {
+                              headers["Authorization"] = `Bearer ${aiSettings.apiKey.trim()}`;
+                            }
+                            const resp = await fetch(url, {
+                              method: "POST",
+                              headers,
+                              body: JSON.stringify({
+                                model: aiSettings.model || "gpt-4o-mini",
+                                messages: [{ role: "user", content: "Hi" }],
+                                max_tokens: 5,
+                              }),
+                            });
+                            if (resp.ok) {
+                              setAiTestStatus({
+                                ok: true,
+                                msg:
+                                  language === "nl"
+                                    ? "Verbonden ✓ Klaar voor Omni AI"
+                                    : "Connected ✓ Ready for Omni AI",
+                              });
+                            } else {
+                              setAiTestStatus({
+                                ok: false,
+                                msg: `HTTP ${resp.status} — controleer sleutel of modelnaam`,
+                              });
+                            }
+                          } catch (err) {
+                            setAiTestStatus({
+                              ok: false,
+                              msg:
+                                err instanceof Error
+                                  ? err.message
+                                  : "Verbinding mislukt",
+                            });
+                          } finally {
+                            setTestingAi(false);
+                          }
                         }}
-                        placeholder="sk-..."
-                        className="w-full bg-[var(--oc-bg)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-2xl px-4 py-2.5 text-[var(--oc-text)] font-mono outline-none"
-                      />
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--oc-elevated)] hover:opacity-90 border border-[var(--oc-border)] text-xs font-semibold transition"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--oc-accent)]" />
+                        <span>
+                          {testingAi
+                            ? language === "nl"
+                              ? "Testen..."
+                              : "Testing..."
+                            : language === "nl"
+                            ? "Test verbinding"
+                            : "Test connection"}
+                        </span>
+                      </button>
+
+                      {aiTestStatus && (
+                        <span
+                          className={`text-xs font-medium ${
+                            aiTestStatus.ok ? "text-[#089981]" : "text-[#f23645]"
+                          }`}
+                        >
+                          {aiTestStatus.msg}
+                        </span>
+                      )}
                     </div>
                   </div>
                 )}

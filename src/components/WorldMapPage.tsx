@@ -61,7 +61,7 @@ interface GeoFeature {
 }
 
 export const WorldMapPage: React.FC = () => {
-  const { language, closeWorldMap, setActiveSymbol, setActiveView } =
+  const { language, closeWorldMap, openCountryDashboard } =
     useTerminalStore();
   const t = TRANSLATIONS[language];
 
@@ -136,6 +136,7 @@ export const WorldMapPage: React.FC = () => {
         const meta = COUNTRY_INDICES[iso];
         return {
           key: `${iso}-${idx}`,
+          iso,
           name: meta?.country ?? f.properties?.name ?? "Unknown",
           d: pathGen(f as never) ?? "",
           meta,
@@ -155,6 +156,7 @@ export const WorldMapPage: React.FC = () => {
       const meta = COUNTRY_INDICES[iso];
       return {
         key: `${iso}-${idx}`,
+        iso,
         name: meta?.country ?? f.properties?.name ?? "Unknown",
         d: pathGen(f as never) ?? "",
         meta,
@@ -162,9 +164,13 @@ export const WorldMapPage: React.FC = () => {
     });
   }, [rawGeo, mode, zoom, rotation]);
 
-  const openIndexChart = (meta: CountryIndexMeta) => {
-    setActiveSymbol(meta.symbol, `${meta.indexName} (${meta.country})`);
-    setActiveView("terminal");
+  const openCountry = (iso: string, name: string, meta?: CountryIndexMeta) => {
+    openCountryDashboard({
+      isoNumeric: iso,
+      name,
+      indexName: meta?.indexName,
+      indexSymbol: meta?.symbol,
+    });
   };
 
   const resetView = () => {
@@ -364,15 +370,11 @@ export const WorldMapPage: React.FC = () => {
                     }}
                     onMouseLeave={() => setHovered(null)}
                     onClick={() => {
-                      if (!movedRef.current && c.meta) {
-                        openIndexChart(c.meta);
+                      if (!movedRef.current && c.iso && c.iso !== "000") {
+                        openCountry(c.iso, c.name, c.meta);
                       }
                     }}
-                    className={
-                      c.meta
-                        ? "cursor-pointer hover:opacity-100"
-                        : "hover:opacity-95"
-                    }
+                    className="cursor-pointer hover:opacity-100"
                   />
                 );
               })}

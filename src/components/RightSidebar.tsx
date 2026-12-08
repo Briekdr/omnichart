@@ -3,6 +3,8 @@ import {
   Bell,
   Bot,
   Calendar,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   List,
   Newspaper,
@@ -14,10 +16,12 @@ import {
 import { RightPanelTab, useTerminalStore } from "../store/useTerminalStore";
 import { AssetClass, NewsItem, SentimentData } from "../types/market";
 import {
+  fetchCompanyFinancials,
+  fetchCompanyInsights,
+  fetchCompanyOverview,
   fetchNews,
   fetchSentiment,
   fetchWatchlistQuotes,
-  openExternalUrl,
   searchSymbols,
   SymbolSearchResult,
 } from "../services/marketData";
@@ -57,6 +61,7 @@ export const RightSidebar: React.FC<Props> = ({ width }) => {
     setAIAnalysis,
     aiSettings,
     addDrawingToPane,
+    openArticleReader,
   } = useTerminalStore();
 
   const t = TRANSLATIONS[language];
@@ -137,14 +142,89 @@ export const RightSidebar: React.FC<Props> = ({ width }) => {
     { id: "ai", label: t.tabAI, icon: <Bot className="w-3.5 h-3.5" /> },
   ];
 
-  const handleRunLocalAI = () => {
+  const handleRunAI = async () => {
+    const sym = activePane.symbol;
+    const tf = activePane.timeframe;
     const candles = latestCandlesByPane[activePane.id] ?? [];
-    const res = analyzeChartLocally(
-      activePane.symbol,
-      activePane.timeframe,
-      candles
-    );
-    setAIAnalysis(res);
+    const tech = analyzeChartLocally(sym, tf, candles);
+    setAIAnalysis(tech);
+    setAiBusy(true);
+    setChatReply(null);
+
+    try {
+      const [overview, insights, financials, tickerNews] = await Promise.all([
+        fetchCompanyOverview(sym).catch(() => null),
+        fetchCompanyInsights(sym).catch(() => null),
+        fetchCompanyFinancials(sym).catch(() => null),
+        fetchNews(sym).catch(() => []),
+      ]);
+
+      const lastPrice =
+        overview?.price || candles[candles.length - 1]?.close || 0;
+      const latestEps = financials?.eps_quarterly
+        ? [...financials.eps_quarterly].reverse().find((e) => e.actual !== null)
+        : null;
+
+      if (aiSettings.provider === "openai-compatible") {
+        const researchPrompt = [
+          `Voer een grondige, beknopte live analyse uit voor ${sym} (${overview?.name || sym}) op basis van de grafiek (${tf}) en deze actuele data:`,
+          `- Koers: ${lastPrice.toFixed(2)} ${overview?.currency || ""} (${overview ? `${overview.change_percent.toFixed(2)}%` : "n/a"} vandaag)`,
+          `- Technisch (${tf}): Bias ${tech.bias} (${tech.score}), RSI14=${tech.metrics.rsi14?.toFixed(1) ?? "n/a"}, EMA20=${tech.metrics.ema20?.toFixed(2) ?? "n/a"}, EMA50=${tech.metrics.ema50?.toFixed(2) ?? "n/a"}, Support=${tech.supportLevels.map((n) => n.toFixed(2)).join(", ") || "geen"}, Resistance=${tech.resistanceLevels.map((n) => n.toFixed(2)).join(", ") || "geen"}`,
+          insights
+            ? `- Waardering & Analisten: MCap=${insights.market_cap ?? "n/a"}, P/E=${insights.trailing_pe?.toFixed(1) ?? "n/a"}, Fwd P/E=${insights.forward_pe?.toFixed(1) ?? "n/a"}, Koersdoel gem.=${insights.target_mean?.toFixed(2) ?? "n/a"} (laag ${insights.target_low?.toFixed(2) ?? "n/a"} - hoog ${insights.target_high?.toFixed(2) ?? "n/a"}), Advies=${insights.recommendation_key} (${insights.strong_buy + insights.buy} Buy / ${insights.hold} Hold / ${insights.sell + insights.strong_sell} Sell)`
+            : "",
+          latestEps
+            ? `- Laatste kwartaal (${latestEps.label}): EPS ${latestEps.actual?.toFixed(2)} vs verwacht ${latestEps.estimate?.toFixed(2) ?? "n/a"}`
+            : "",
+          insights && insights.insiders.length > 0
+            ? `- Recente insider: ${insights.insiders[0].name} (${insights.insiders[0].relation}) ${insights.insiders[0].is_buy ? "Koop" : "Verkoop"} (${insights.insiders[0].date})`
+            : "",
+          tickerNews.length > 0
+            ? `- Nieuws: ${tickerNews.slice(0, 3).map((n) => n.title).join(" | ")}`
+            : "",
+          `Geef een helder oordeel (kansen, risico's, en concrete niveaus om in de gaten te houden).`,
+        ]
+          .filter(Boolean)
+          .join("\n");
+
+        const answer = await askExternalAI(
+          aiSettings,
+          researchPrompt,
+          sym,
+          tf,
+          candles
+        );
+        setChatReply(answer);
+      } else {
+        const parts: string[] = [];
+        if (insights?.target_mean && lastPrice > 0) {
+          const upside = ((insights.target_mean - lastPrice) / lastPrice) * 100;
+          parts.push(
+            `Analisten-koersdoel: ${insights.target_mean.toFixed(2)} ${insights.currency} (${upside >= 0 ? "+" : ""}${upside.toFixed(1)}%)`
+          );
+        }
+        if (insights?.trailing_pe) {
+          parts.push(`P/E: ${insights.trailing_pe.toFixed(1)}x`);
+        }
+        if (latestEps && latestEps.actual !== null) {
+          parts.push(
+            `Laatste EPS (${latestEps.label}): ${latestEps.actual.toFixed(2)}`
+          );
+        }
+        if (tickerNews.length > 0) {
+          parts.push(`Laatste nieuws: "${tickerNews[0].title}"`);
+        }
+        setChatReply(
+          parts.length > 0
+            ? parts.join("\n• ")
+            : tech.summary
+        );
+      }
+    } catch (err) {
+      setChatReply(err instanceof Error ? err.message : "Fout bij AI-research");
+    } finally {
+      setAiBusy(false);
+    }
   };
 
   const handlePlotSR = () => {
@@ -460,7 +540,7 @@ export const RightSidebar: React.FC<Props> = ({ width }) => {
                     <button
                       key={idx}
                       type="button"
-                      onClick={() => openExternalUrl(n.link)}
+                      onClick={() => openArticleReader(n)}
                       className="w-full text-left block p-3 rounded-2xl bg-[var(--oc-bg)] hover:bg-[var(--oc-elevated)] border border-[var(--oc-border)] transition"
                     >
                       <div className="font-medium leading-snug flex items-start justify-between gap-2">
@@ -486,25 +566,67 @@ export const RightSidebar: React.FC<Props> = ({ width }) => {
               <div className="font-semibold">
                 {t.newPriceAlert} ({activePane.symbol})
               </div>
-              <div className="flex gap-1.5">
-                <select
-                  value={alertCond}
-                  onChange={(e) =>
-                    setAlertCond(e.target.value as "above" | "below")
-                  }
-                  className="bg-[var(--oc-surface)] border border-[var(--oc-border)] rounded-xl px-2.5 py-1.5 outline-none"
-                >
-                  <option value="above">{t.above}</option>
-                  <option value="below">{t.below}</option>
-                </select>
-                <input
-                  type="number"
-                  step="any"
-                  value={alertPrice}
-                  onChange={(e) => setAlertPrice(e.target.value)}
-                  placeholder={t.targetPrice}
-                  className="flex-1 bg-[var(--oc-surface)] border border-[var(--oc-border)] rounded-xl px-3 py-1.5 font-mono outline-none focus:border-[var(--oc-accent)]"
-                />
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 p-1 rounded-full bg-[var(--oc-surface)] border border-[var(--oc-border)] text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setAlertCond("above")}
+                    className={`py-1.5 rounded-full font-medium transition ${
+                      alertCond === "above"
+                        ? "bg-[#089981] text-white font-semibold shadow-sm"
+                        : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
+                    }`}
+                  >
+                    {t.above}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAlertCond("below")}
+                    className={`py-1.5 rounded-full font-medium transition ${
+                      alertCond === "below"
+                        ? "bg-[#f23645] text-white font-semibold shadow-sm"
+                        : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
+                    }`}
+                  >
+                    {t.below}
+                  </button>
+                </div>
+
+                <div className="flex items-center bg-[var(--oc-surface)] border border-[var(--oc-border)] focus-within:border-[var(--oc-accent)] rounded-2xl overflow-hidden">
+                  <input
+                    type="number"
+                    step="any"
+                    value={alertPrice}
+                    onChange={(e) => setAlertPrice(e.target.value)}
+                    placeholder={t.targetPrice}
+                    className="flex-1 min-w-0 bg-transparent px-3.5 py-2 text-xs font-mono outline-none"
+                  />
+                  <div className="flex flex-col border-l border-[var(--oc-border)] bg-[var(--oc-elevated)]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = parseFloat(alertPrice) || 0;
+                        const step = cur >= 100 ? 1 : cur >= 10 ? 0.25 : 0.05;
+                        setAlertPrice(String(Number((cur + step).toFixed(4))));
+                      }}
+                      className="px-2 py-0.5 text-[var(--oc-muted)] hover:text-[var(--oc-text)] hover:bg-[var(--oc-surface)] transition"
+                    >
+                      <ChevronUp className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = parseFloat(alertPrice) || 0;
+                        const step = cur >= 100 ? 1 : cur >= 10 ? 0.25 : 0.05;
+                        const next = Math.max(0, cur - step);
+                        setAlertPrice(String(Number(next.toFixed(4))));
+                      }}
+                      className="px-2 py-0.5 text-[var(--oc-muted)] hover:text-[var(--oc-text)] hover:bg-[var(--oc-surface)] border-t border-[var(--oc-border)] transition"
+                    >
+                      <ChevronDown className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
               </div>
               <button
                 onClick={() => {
@@ -563,12 +685,17 @@ export const RightSidebar: React.FC<Props> = ({ width }) => {
         {rightPanelTab === "ai" && (
           <div className="space-y-3">
             <button
-              onClick={handleRunLocalAI}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-full bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] hover:opacity-90 font-semibold transition shadow"
+              onClick={handleRunAI}
+              disabled={aiBusy}
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-full bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] hover:opacity-90 disabled:opacity-60 font-semibold transition shadow"
             >
-              <Sparkles className="w-4 h-4" />
+              <Sparkles className={`w-4 h-4 ${aiBusy ? "animate-spin" : ""}`} />
               <span>
-                {t.analyzeBtn} {activePane.symbol} ({activePane.timeframe})
+                {aiBusy
+                  ? language === "nl"
+                    ? `Research uitvoeren voor ${activePane.symbol}...`
+                    : `Researching ${activePane.symbol}...`
+                  : `${t.analyzeBtn} ${activePane.symbol} (${activePane.timeframe})`}
               </span>
             </button>
 
@@ -680,8 +807,24 @@ export const RightSidebar: React.FC<Props> = ({ width }) => {
             </form>
 
             {chatReply && (
-              <div className="p-3 rounded-2xl bg-[var(--oc-bg)] border border-[var(--oc-border)] whitespace-pre-wrap leading-relaxed">
-                {chatReply}
+              <div className="p-3.5 rounded-2xl bg-[var(--oc-elevated)] border border-[var(--oc-border)] space-y-1.5 leading-relaxed text-xs">
+                {chatReply.split("\n").map((raw, i) => {
+                  const line = raw.trim();
+                  if (!line) return <div key={i} className="h-1" />;
+                  if (/^-{3,}$/.test(line)) {
+                    return <hr key={i} className="border-t border-[var(--oc-border)] my-1.5" />;
+                  }
+                  const h = line.match(/^#{1,6}\s+(.+)$/);
+                  if (h) {
+                    return (
+                      <div key={i} className="font-bold text-[var(--oc-text)] pt-1">
+                        {h[1].replace(/\*\*(.*?)\*\*/g, "$1")}
+                      </div>
+                    );
+                  }
+                  const clean = line.replace(/\*\*(.*?)\*\*/g, "$1").replace(/\*(.*?)\*/g, "$1");
+                  return <div key={i}>{clean}</div>;
+                })}
               </div>
             )}
           </div>

@@ -21,8 +21,20 @@ import { applyThemeToDocument, ThemeId } from "../utils/themes";
 import { Language } from "../utils/i18n";
 
 export type RightPanelTab = "watchlist" | "news" | "alerts" | "ai";
-export type ActiveView = "home" | "terminal" | "settings" | "portfolio" | "worldmap" | "watchlist";
+export type ActiveView = "home" | "terminal" | "settings" | "portfolio" | "worldmap" | "watchlist" | "company" | "country" | "omni-ai" | "compare" | "radar";
 export type UpdateChannel = "main" | "beta";
+
+export interface PaperTrade {
+  id: string;
+  symbol: string;
+  name: string;
+  side: "BUY" | "SELL";
+  quantity: number;
+  price: number;
+  currency: string;
+  totalEur: number;
+  timestamp: number;
+}
 
 const DEFAULT_PANES: ChartPaneConfig[] = [
   {
@@ -108,6 +120,20 @@ interface TerminalState {
   previousView: "home" | "terminal";
   settingsOrigin: { x: number; y: number } | null;
   portfolioOrigin: { x: number; y: number } | null;
+  selectedCompany: { symbol: string; name: string } | null;
+  companyBackView: "home" | "terminal" | "country";
+  selectedCountry: {
+    isoNumeric: string;
+    name: string;
+    indexName?: string;
+    indexSymbol?: string;
+  } | null;
+  articleReaderItem: {
+    title: string;
+    link: string;
+    source: string;
+    pub_date?: string;
+  } | null;
   theme: ThemeId;
   language: Language;
   updateChannel: UpdateChannel;
@@ -118,6 +144,9 @@ interface TerminalState {
   watchlistFolders: WatchlistFolder[];
   activeFolderId: string | null;
   portfolio: PortfolioHolding[];
+  paperCashEur: number;
+  paperHoldings: PortfolioHolding[];
+  paperHistory: PaperTrade[];
   alerts: PriceAlert[];
   toasts: AlertToast[];
   activeDrawingTool: DrawingTool;
@@ -140,8 +169,40 @@ interface TerminalState {
   closeWorldMap: () => void;
   openWatchlist: () => void;
   closeWatchlist: () => void;
+  openCompare: () => void;
+  closeCompare: () => void;
+  openRadar: () => void;
+  closeRadar: () => void;
+  openCompanyDashboard: (symbol: string, name?: string) => void;
+  closeCompanyDashboard: () => void;
+  openCountryDashboard: (country: {
+    isoNumeric: string;
+    name: string;
+    indexName?: string;
+    indexSymbol?: string;
+  }) => void;
+  closeCountryDashboard: () => void;
+  openArticleReader: (item: {
+    title: string;
+    link: string;
+    source: string;
+    pub_date?: string;
+  }) => void;
+  closeArticleReader: () => void;
+  openOmniAI: () => void;
+  closeOmniAI: () => void;
   addPortfolioHolding: (symbol: string, name: string, quantity: number, avgPrice: number) => void;
   removePortfolioHolding: (id: string) => void;
+  executePaperTrade: (trade: {
+    symbol: string;
+    name: string;
+    side: "BUY" | "SELL";
+    quantity: number;
+    price: number;
+    currency: string;
+    totalEur: number;
+  }) => { ok: boolean; error?: string };
+  resetPaperAccount: () => void;
   setLayout: (layout: LayoutMode) => void;
   setActivePaneId: (id: string) => void;
   setActiveSymbol: (symbol: string, name?: string) => void;
@@ -225,6 +286,10 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   previousView: "home",
   settingsOrigin: null,
   portfolioOrigin: null,
+  selectedCompany: null,
+  companyBackView: "home",
+  selectedCountry: null,
+  articleReaderItem: null,
   theme: initialTheme,
   language: initialLanguage,
   updateChannel: initialChannel,
@@ -235,6 +300,9 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   watchlistFolders: initialFolders,
   activeFolderId: initialFolders[0]?.id ?? null,
   portfolio: loadFromStorage<PortfolioHolding[]>("omnichart_portfolio", []),
+  paperCashEur: loadFromStorage<number>("omnichart_paper_cash_eur", 10000),
+  paperHoldings: loadFromStorage<PortfolioHolding[]>("omnichart_paper_holdings", []),
+  paperHistory: loadFromStorage<PaperTrade[]>("omnichart_paper_history", []),
   alerts: loadFromStorage<PriceAlert[]>("omnichart_alerts", []),
   toasts: [],
   activeDrawingTool: "cursor",
@@ -267,9 +335,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     const cur = get().activeView;
     set({
       previousView:
-        cur === "settings" || cur === "portfolio" || cur === "worldmap" || cur === "watchlist"
-          ? get().previousView
-          : cur,
+        cur === "home" || cur === "terminal" ? cur : get().previousView,
       settingsOrigin: origin ?? {
         x: typeof window !== "undefined" ? window.innerWidth - 180 : 1200,
         y: 40,
@@ -286,9 +352,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     const cur = get().activeView;
     set({
       previousView:
-        cur === "portfolio" || cur === "settings" || cur === "worldmap" || cur === "watchlist"
-          ? get().previousView
-          : cur,
+        cur === "home" || cur === "terminal" ? cur : get().previousView,
       portfolioOrigin: origin ?? {
         x: typeof window !== "undefined" ? window.innerWidth / 2 : 960,
         y: 360,
@@ -305,9 +369,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     const cur = get().activeView;
     set({
       previousView:
-        cur === "portfolio" || cur === "settings" || cur === "worldmap" || cur === "watchlist"
-          ? get().previousView
-          : cur,
+        cur === "home" || cur === "terminal" ? cur : get().previousView,
       activeView: "worldmap",
     });
   },
@@ -320,14 +382,86 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     const cur = get().activeView;
     set({
       previousView:
-        cur === "portfolio" || cur === "settings" || cur === "worldmap" || cur === "watchlist"
-          ? get().previousView
-          : cur,
+        cur === "home" || cur === "terminal" ? cur : get().previousView,
       activeView: "watchlist",
     });
   },
 
   closeWatchlist: () => {
+    set({ activeView: get().previousView });
+  },
+
+  openCompare: () => {
+    const cur = get().activeView;
+    set({
+      previousView:
+        cur === "home" || cur === "terminal" ? cur : get().previousView,
+      activeView: "compare",
+    });
+  },
+
+  closeCompare: () => {
+    set({ activeView: get().previousView });
+  },
+
+  openRadar: () => {
+    const cur = get().activeView;
+    set({
+      previousView:
+        cur === "home" || cur === "terminal" ? cur : get().previousView,
+      activeView: "radar",
+    });
+  },
+
+  closeRadar: () => {
+    set({ activeView: get().previousView });
+  },
+
+  openCompanyDashboard: (symbol, name) => {
+    const clean = symbol.trim().toUpperCase();
+    if (!clean) return;
+    const cur = get().activeView;
+    const backView =
+      cur === "country" ? "country" : cur === "terminal" ? "terminal" : "home";
+    set({
+      companyBackView: backView,
+      selectedCompany: { symbol: clean, name: name?.trim() || clean },
+      activeView: "company",
+    });
+  },
+
+  closeCompanyDashboard: () => {
+    set({ activeView: get().companyBackView });
+  },
+
+  openCountryDashboard: (country) => {
+    set({
+      selectedCountry: country,
+      activeView: "country",
+    });
+  },
+
+  closeCountryDashboard: () => {
+    set({ activeView: "worldmap" });
+  },
+
+  openArticleReader: (item) => {
+    set({ articleReaderItem: item });
+  },
+
+  closeArticleReader: () => {
+    set({ articleReaderItem: null });
+  },
+
+  openOmniAI: () => {
+    const cur = get().activeView;
+    set({
+      previousView: cur === "terminal" ? "terminal" : "home",
+      activeView: "omni-ai",
+    });
+  },
+
+  closeOmniAI: () => {
     set({ activeView: get().previousView });
   },
 
@@ -349,6 +483,89 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     const next = get().portfolio.filter((p) => p.id !== id);
     saveToStorage("omnichart_portfolio", next);
     set({ portfolio: next });
+  },
+
+  executePaperTrade: ({ symbol, name, side, quantity, price, currency, totalEur }) => {
+    const clean = symbol.trim().toUpperCase();
+    if (!clean || quantity <= 0 || price <= 0 || totalEur <= 0) {
+      return { ok: false, error: "Ongeldige ordergegevens" };
+    }
+    const curCash = get().paperCashEur;
+    const holdings = [...get().paperHoldings];
+    const existingIdx = holdings.findIndex((h) => h.symbol.toUpperCase() === clean);
+
+    let nextCash = curCash;
+    if (side === "BUY") {
+      if (totalEur > curCash + 0.01) {
+        return { ok: false, error: "Onvoldoende virtueel cash" };
+      }
+      nextCash = Math.max(0, curCash - totalEur);
+      if (existingIdx >= 0) {
+        const prev = holdings[existingIdx];
+        const totalQty = prev.quantity + quantity;
+        const weightedAvg =
+          (prev.quantity * prev.avgPrice + quantity * price) / totalQty;
+        holdings[existingIdx] = {
+          ...prev,
+          quantity: totalQty,
+          avgPrice: weightedAvg,
+        };
+      } else {
+        holdings.push({
+          id: `paper-${Date.now()}`,
+          symbol: clean,
+          name: name.trim() || clean,
+          quantity,
+          avgPrice: price,
+          createdAt: Date.now(),
+        });
+      }
+    } else {
+      if (existingIdx < 0 || holdings[existingIdx].quantity < quantity - 1e-6) {
+        return { ok: false, error: "Onvoldoende aandelen in bezit" };
+      }
+      nextCash = curCash + totalEur;
+      const rem = holdings[existingIdx].quantity - quantity;
+      if (rem <= 1e-6) {
+        holdings.splice(existingIdx, 1);
+      } else {
+        holdings[existingIdx] = { ...holdings[existingIdx], quantity: rem };
+      }
+    }
+
+    const logItem: PaperTrade = {
+      id: `pt-${Date.now()}`,
+      symbol: clean,
+      name: name.trim() || clean,
+      side,
+      quantity,
+      price,
+      currency,
+      totalEur,
+      timestamp: Date.now(),
+    };
+    const nextHistory = [logItem, ...get().paperHistory].slice(0, 50);
+
+    saveToStorage("omnichart_paper_cash_eur", nextCash);
+    saveToStorage("omnichart_paper_holdings", holdings);
+    saveToStorage("omnichart_paper_history", nextHistory);
+    set({
+      paperCashEur: nextCash,
+      paperHoldings: holdings,
+      paperHistory: nextHistory,
+    });
+    return { ok: true };
+  },
+
+  resetPaperAccount: () => {
+    saveToStorage("omnichart_paper_cash_eur", 10000);
+    saveToStorage("omnichart_paper_holdings", []);
+    saveToStorage("omnichart_paper_history", []);
+    set({
+      paperCashEur: 10000,
+      paperHoldings: [],
+      paperHistory: [],
+    });
   },
 
   setLayout: (layout) => {

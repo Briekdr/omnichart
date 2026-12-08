@@ -14,6 +14,13 @@ import { SettingsPage } from "./components/SettingsPage";
 import { PortfolioPage } from "./components/PortfolioPage";
 import { WorldMapPage } from "./components/WorldMapPage";
 import { WatchlistPage } from "./components/WatchlistPage";
+import { CompanyDashboardPage } from "./components/CompanyDashboardPage";
+import { CountryDashboardPage } from "./components/CountryDashboardPage";
+import { CommandPalette } from "./components/CommandPalette";
+import { ArticleReaderDrawer } from "./components/ArticleReaderDrawer";
+import { OmniAIPage } from "./components/OmniAIPage";
+import { ComparePage } from "./components/ComparePage";
+import { MarketRadarPage } from "./components/MarketRadarPage";
 import { StartupSplash } from "./components/StartupSplash";
 
 export function App() {
@@ -40,9 +47,7 @@ export function App() {
           channel: updateChannel,
           currentBuildId: cur,
         });
-        if (!cur && res.build_id) {
-          localStorage.setItem("omnichart_build_id", res.build_id);
-        } else if (res.available && res.download_url) {
+        if (res.available && res.download_url) {
           setPendingUpdate({
             downloadUrl: res.download_url,
             buildId: res.build_id,
@@ -132,20 +137,38 @@ export function App() {
     activeView === "settings" ||
     activeView === "portfolio" ||
     activeView === "worldmap" ||
-    activeView === "watchlist"
+    activeView === "watchlist" ||
+    activeView === "company" ||
+    activeView === "country" ||
+    activeView === "omni-ai" ||
+    activeView === "compare" ||
+    activeView === "radar"
       ? previousView
       : activeView;
   const settingsOpen = activeView === "settings";
   const portfolioOpen = activeView === "portfolio";
   const worldMapOpen = activeView === "worldmap";
   const watchlistOpen = activeView === "watchlist";
+  const companyOpen = activeView === "company";
+  const countryOpen = activeView === "country";
+  const omniAiOpen = activeView === "omni-ai";
+  const compareOpen = activeView === "compare";
+  const radarOpen = activeView === "radar";
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[var(--oc-bg)] text-[var(--oc-text)] overflow-hidden">
       {showSplash && <StartupSplash onDone={() => setShowSplash(false)} />}
       <div
         className={`flex-1 flex flex-col min-h-0 overflow-hidden transition-all duration-500 ease-out ${
-          settingsOpen || portfolioOpen || worldMapOpen || watchlistOpen
+          settingsOpen ||
+          portfolioOpen ||
+          worldMapOpen ||
+          watchlistOpen ||
+          companyOpen ||
+          countryOpen ||
+          omniAiOpen ||
+          compareOpen ||
+          radarOpen
             ? "scale-[0.96] opacity-60 pointer-events-none"
             : "scale-100 opacity-100"
         }`}
@@ -195,6 +218,13 @@ export function App() {
       {portfolioOpen && <PortfolioPage />}
       {worldMapOpen && <WorldMapPage />}
       {watchlistOpen && <WatchlistPage />}
+      {companyOpen && <CompanyDashboardPage />}
+      {countryOpen && <CountryDashboardPage />}
+      {omniAiOpen && <OmniAIPage />}
+      {compareOpen && <ComparePage />}
+      {radarOpen && <MarketRadarPage />}
+      <ArticleReaderDrawer />
+      <CommandPalette />
 
       {/* Floating Auto-Update Pill */}
       {pendingUpdate && (

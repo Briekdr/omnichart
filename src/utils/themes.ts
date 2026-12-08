@@ -1,4 +1,4 @@
-export type ThemeId = "navy" | "forest" | "mint" | "bw" | "white-blue";
+export type ThemeId = "navy" | "forest" | "oxblood" | "mint" | "bw" | "white-blue";
 
 export interface ThemeDefinition {
   id: ThemeId;
@@ -49,6 +49,22 @@ export const THEMES: Record<ThemeId, ThemeDefinition> = {
     muted: "#6d8f7e",
     chartGrid: "#11241c",
     swatches: ["#07110d", "#0d1c16", "#10b981"],
+  },
+  oxblood: {
+    id: "oxblood",
+    name: "Ossenbloed Rood",
+    desc: "Diep fluweelachtig ossenbloedrood met karmijn-accent",
+    isLight: false,
+    bg: "#100608",
+    surface: "#1b0b0f",
+    elevated: "#271016",
+    border: "#3d1922",
+    accent: "#c81e3a",
+    accentFg: "#ffffff",
+    text: "#f5e8eb",
+    muted: "#a17a83",
+    chartGrid: "#240f15",
+    swatches: ["#100608", "#1b0b0f", "#c81e3a"],
   },
   mint: {
     id: "mint",

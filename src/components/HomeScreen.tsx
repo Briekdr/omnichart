@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  ArrowLeftRight,
   ArrowRight,
   Bell,
   Bot,
@@ -11,6 +12,7 @@ import {
   List,
   Maximize2,
   Newspaper,
+  Radar,
   Search,
   Settings,
 } from "lucide-react";
@@ -20,13 +22,13 @@ import {
   fetchSentiment,
   fetchWatchlistQuotes,
   isTauriEnv,
-  openExternalUrl,
   searchSymbols,
   SymbolSearchResult,
 } from "../services/marketData";
 import { NewsItem, SentimentData } from "../types/market";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { formatNewsTime, TRANSLATIONS } from "../utils/i18n";
+import { OmniChartLogo } from "./OmniChartLogo";
 
 const MACRO_EVENTS = [
   { time: "14:30", region: "US", title: "CPI Inflatiecijfers" },
@@ -50,6 +52,11 @@ export const HomeScreen: React.FC = () => {
     openPortfolio,
     openWorldMap,
     openWatchlist,
+    openCompare,
+    openRadar,
+    openCompanyDashboard,
+    openOmniAI,
+    openArticleReader,
     updateWatchlistPrices,
   } = useTerminalStore();
 
@@ -131,16 +138,16 @@ export const HomeScreen: React.FC = () => {
     const q = query.trim();
     if (!q) return;
     if (searchResults.length > 0) {
-      openChartWithSymbol(searchResults[0].symbol, searchResults[0].name);
+      openCompanyDashboard(searchResults[0].symbol, searchResults[0].name);
       setQuery("");
       setSearchResults([]);
       return;
     }
     const res = await searchSymbols(q);
     if (res.length > 0) {
-      openChartWithSymbol(res[0].symbol, res[0].name);
+      openCompanyDashboard(res[0].symbol, res[0].name);
     } else {
-      openChartWithSymbol(q);
+      openCompanyDashboard(q);
     }
     setQuery("");
     setSearchResults([]);
@@ -155,19 +162,17 @@ export const HomeScreen: React.FC = () => {
 
   return (
     <div className="h-screen w-screen bg-[var(--oc-bg)] text-[var(--oc-text)] flex flex-col overflow-hidden relative transition-colors duration-200">
-      {/* Minimal Top Navigation */}
+      {/* Clean Minimal Top Bar */}
       <header className="h-20 px-10 flex items-center justify-between shrink-0 z-10">
-        <div className="flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] flex items-center justify-center font-bold text-sm shadow-md">
-            OC
-          </div>
+        <div className="flex items-center gap-3">
+          <OmniChartLogo size={36} />
           <span className="font-semibold text-lg tracking-tight">
             OmniChart
           </span>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <div className="hidden md:flex items-center gap-2.5 px-4 py-2 rounded-full bg-[var(--oc-surface)] border border-[var(--oc-border)] text-sm text-[var(--oc-muted)] mr-1">
+        <div className="flex items-center gap-1.5 p-1.5 rounded-full bg-[var(--oc-surface)] border border-[var(--oc-border)]">
+          <div className="hidden md:flex items-center gap-2 px-3.5 py-1.5 text-xs text-[var(--oc-muted)]">
             <span className="w-2 h-2 rounded-full bg-[#089981]" />
             <span>{t.live}</span>
             <span className="opacity-30">•</span>
@@ -186,7 +191,7 @@ export const HomeScreen: React.FC = () => {
               await win.setFullscreen(!(await win.isFullscreen()));
             }}
             title="Fullscreen (F11)"
-            className="p-2.5 rounded-full bg-[var(--oc-surface)] hover:bg-[var(--oc-elevated)] border border-[var(--oc-border)] text-[var(--oc-muted)] hover:text-[var(--oc-text)] transition"
+            className="p-2 rounded-full hover:bg-[var(--oc-elevated)] text-[var(--oc-muted)] hover:text-[var(--oc-text)] transition"
           >
             <Maximize2 className="w-4 h-4" />
           </button>
@@ -197,18 +202,18 @@ export const HomeScreen: React.FC = () => {
               openSettings({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
             }}
             title={t.settings}
-            className="p-2.5 rounded-full bg-[var(--oc-surface)] hover:bg-[var(--oc-elevated)] border border-[var(--oc-border)] text-[var(--oc-muted)] hover:text-[var(--oc-text)] transition"
+            className="p-2 rounded-full hover:bg-[var(--oc-elevated)] text-[var(--oc-muted)] hover:text-[var(--oc-text)] transition"
           >
             <Settings className="w-4 h-4" />
           </button>
 
           <button
             onClick={() => setActiveView("terminal")}
-            className="flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] hover:opacity-90 text-sm font-semibold transition active:scale-[0.98]"
+            className="flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] hover:opacity-90 text-xs font-semibold transition active:scale-[0.98]"
           >
             <span>{t.terminal}</span>
             <span className="font-mono opacity-85">{activePane.symbol}</span>
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       </header>
@@ -242,36 +247,53 @@ export const HomeScreen: React.FC = () => {
 
               {(searching || searchResults.length > 0) &&
                 query.trim().length >= 2 && (
-                  <div className="absolute left-0 right-0 top-16 bg-[var(--oc-surface)] border border-[var(--oc-border)] rounded-3xl shadow-2xl z-50 max-h-72 overflow-y-auto p-2 text-left">
+                  <div className="absolute left-0 right-0 top-[62px] bg-[var(--oc-surface)]/95 backdrop-blur-2xl border border-[var(--oc-border)] rounded-3xl shadow-[0_24px_64px_rgba(0,0,0,0.55)] z-50 max-h-80 overflow-y-auto p-2 text-left">
                     {searching && searchResults.length === 0 ? (
-                      <div className="px-4 py-3 text-xs text-[var(--oc-muted)]">
-                        {t.searching}
+                      <div className="px-4 py-4 text-xs text-[var(--oc-muted)] flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-[var(--oc-accent)] animate-pulse" />
+                        <span>{t.searching}</span>
                       </div>
                     ) : (
-                      searchResults.map((r) => (
-                        <button
-                          key={`${r.symbol}-${r.exchange}`}
-                          type="button"
-                          onClick={() => {
-                            openChartWithSymbol(r.symbol, r.name);
-                            setQuery("");
-                            setSearchResults([]);
-                          }}
-                          className="w-full flex items-center justify-between px-4 py-2.5 rounded-2xl hover:bg-[var(--oc-elevated)] transition"
-                        >
-                          <div className="min-w-0 pr-3">
-                            <span className="text-xs font-mono font-semibold">
-                              {r.symbol}
-                            </span>
-                            <span className="text-xs text-[var(--oc-muted)] ml-2.5 truncate">
-                              {r.name}
-                            </span>
-                          </div>
-                          <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[var(--oc-elevated)] text-[var(--oc-muted)] shrink-0">
-                            {r.exchange || r.quote_type}
-                          </span>
-                        </button>
-                      ))
+                      <div className="space-y-1">
+                        {searchResults.map((r, idx) => (
+                          <button
+                            key={`${r.symbol}-${r.exchange}`}
+                            type="button"
+                            onClick={() => {
+                              openCompanyDashboard(r.symbol, r.name);
+                              setQuery("");
+                              setSearchResults([]);
+                            }}
+                            className={`group w-full flex items-center justify-between px-3 py-2.5 rounded-2xl transition ${
+                              idx === 0
+                                ? "bg-[var(--oc-elevated)]/80 hover:bg-[var(--oc-elevated)]"
+                                : "hover:bg-[var(--oc-elevated)]"
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0 pr-3">
+                              <div className="w-8 h-8 rounded-xl bg-[var(--oc-accent)]/15 text-[var(--oc-accent)] flex items-center justify-center font-bold text-[11px] shrink-0">
+                                {r.symbol.slice(0, 2)}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-sm font-semibold text-[var(--oc-text)] truncate">
+                                    {r.name}
+                                  </span>
+                                  <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)] text-[var(--oc-muted)] shrink-0">
+                                    {r.symbol}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[11px] px-2.5 py-1 rounded-full bg-[var(--oc-bg)] text-[var(--oc-muted)]">
+                                {r.exchange || r.quote_type}
+                              </span>
+                              <ArrowRight className="w-3.5 h-3.5 text-[var(--oc-accent)] opacity-0 group-hover:opacity-100 transition" />
+                            </div>
+                          </button>
+                        ))}
+                      </div>
                     )}
                   </div>
                 )}
@@ -315,6 +337,22 @@ export const HomeScreen: React.FC = () => {
               </button>
 
               <button
+                onClick={openCompare}
+                className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition"
+              >
+                <ArrowLeftRight className="w-4 h-4 text-[var(--oc-accent)]" />
+                <span>{language === "nl" ? "Vergelijken" : "Compare"}</span>
+              </button>
+
+              <button
+                onClick={openRadar}
+                className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition"
+              >
+                <Radar className="w-4 h-4 text-[#f59e0b]" />
+                <span>{language === "nl" ? "Marktradar" : "Radar"}</span>
+              </button>
+
+              <button
                 onClick={() => openToolInTerminal("alerts")}
                 className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition"
               >
@@ -340,11 +378,11 @@ export const HomeScreen: React.FC = () => {
               <div className="w-[1px] h-5 bg-[var(--oc-border)] mx-1.5" />
 
               <button
-                onClick={() => openToolInTerminal("ai")}
+                onClick={openOmniAI}
                 className="flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--oc-accent)]/15 hover:bg-[var(--oc-accent)]/25 border border-[var(--oc-accent)]/35 text-[var(--oc-text)] text-sm font-medium transition"
               >
                 <Bot className="w-4 h-4 text-[var(--oc-accent)]" />
-                <span>{t.aiAnalyst}</span>
+                <span>Omni AI</span>
               </button>
             </div>
           </section>
@@ -357,7 +395,7 @@ export const HomeScreen: React.FC = () => {
                 <h2 className="text-sm font-semibold tracking-tight">
                   {t.markets}
                 </h2>
-                <div className="flex gap-1 p-1 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)]">
+                <div className="flex gap-1 p-1 rounded-full bg-[var(--oc-elevated)] border border-[var(--oc-border)]">
                   {(
                     [
                       { id: "all", label: t.catAll },
@@ -443,7 +481,7 @@ export const HomeScreen: React.FC = () => {
             {/* Clean Unified News / Macro Card */}
             <div className="lg:col-span-5 rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-6 flex flex-col">
               <div className="flex items-center justify-between mb-4">
-                <div className="flex gap-1 p-1 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)]">
+                <div className="flex gap-1 p-1 rounded-full bg-[var(--oc-elevated)] border border-[var(--oc-border)]">
                   <button
                     onClick={() => setFeedTab("news")}
                     className={`flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs transition ${
@@ -487,7 +525,7 @@ export const HomeScreen: React.FC = () => {
                       <button
                         key={idx}
                         type="button"
-                        onClick={() => openExternalUrl(item.link)}
+                        onClick={() => openArticleReader(item)}
                         className="w-full text-left group flex items-start justify-between gap-3 py-3.5 first:pt-1 last:pb-1 hover:opacity-85 transition"
                       >
                         <div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   Activity,
+  ArrowLeftRight,
   BarChart2,
   Bot,
   Briefcase,
@@ -14,11 +15,13 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Plus,
+  Radar,
   Rows2,
   Search,
   Settings,
   Square,
   TrendingUp,
+  X,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useTerminalStore } from "../store/useTerminalStore";
@@ -30,6 +33,7 @@ import {
 } from "../types/market";
 import { isTauriEnv, searchSymbols, SymbolSearchResult } from "../services/marketData";
 import { TRANSLATIONS } from "../utils/i18n";
+import { OmniChartLogo } from "./OmniChartLogo";
 
 const TIMEFRAMES: Timeframe[] = ["1m", "5m", "15m", "1h", "4h", "1d", "1w"];
 
@@ -75,6 +79,8 @@ export const TopBar: React.FC = () => {
     toggleRightPanel,
     openSettings,
     openPortfolio,
+    openCompare,
+    openRadar,
     setRightPanelTab,
     setActiveView,
   } = useTerminalStore();
@@ -148,9 +154,7 @@ export const TopBar: React.FC = () => {
           title="Home"
           className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-[var(--oc-bg)] hover:bg-[var(--oc-elevated)] border border-[var(--oc-border)] transition"
         >
-          <div className="w-5 h-5 rounded-lg bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] flex items-center justify-center font-bold text-[10px]">
-            OC
-          </div>
+          <OmniChartLogo size={22} />
           <Home className="w-3.5 h-3.5 text-[var(--oc-muted)]" />
         </button>
 
@@ -164,9 +168,28 @@ export const TopBar: React.FC = () => {
                 value={symbolInput}
                 onFocus={() => setShowSymbolMenu(true)}
                 onChange={(e) => setSymbolInput(e.target.value)}
-                placeholder={activePane.symbol}
-                className="w-40 sm:w-48 bg-[var(--oc-bg)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-full pl-8 pr-3.5 py-1.5 text-xs font-mono text-[var(--oc-text)] placeholder-[var(--oc-text)] outline-none transition"
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setShowSymbolMenu(false);
+                    setSymbolInput("");
+                    e.currentTarget.blur();
+                  }
+                }}
+                placeholder={`${language === "nl" ? "Zoek ticker..." : "Search ticker..."} (${activePane.symbol})`}
+                className="w-44 sm:w-56 bg-[var(--oc-bg)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-full pl-8 pr-7 py-1.5 text-xs font-mono text-[var(--oc-text)] placeholder-[var(--oc-muted)] outline-none transition"
               />
+              {symbolInput && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSymbolInput("");
+                    setSearchResults([]);
+                  }}
+                  className="absolute right-2.5 text-[var(--oc-muted)] hover:text-[var(--oc-text)] transition"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </form>
 
@@ -348,8 +371,24 @@ export const TopBar: React.FC = () => {
         </div>
       </div>
 
-      {/* Right: Portfolio, AI, Layout, Fullscreen, Settings, Sidebar Toggle */}
+      {/* Right: Radar, Compare, Portfolio, AI, Layout, Fullscreen, Settings, Sidebar Toggle */}
       <div className="flex items-center gap-1.5">
+        <button
+          onClick={openRadar}
+          className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--oc-bg)] hover:bg-[var(--oc-elevated)] border border-[var(--oc-border)] text-xs font-medium transition"
+        >
+          <Radar className="w-3.5 h-3.5 text-[#f59e0b]" />
+          <span>{language === "nl" ? "Radar" : "Radar"}</span>
+        </button>
+
+        <button
+          onClick={openCompare}
+          className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--oc-bg)] hover:bg-[var(--oc-elevated)] border border-[var(--oc-border)] text-xs font-medium transition"
+        >
+          <ArrowLeftRight className="w-3.5 h-3.5 text-[var(--oc-accent)]" />
+          <span>{language === "nl" ? "Vergelijken" : "Compare"}</span>
+        </button>
+
         <button
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();

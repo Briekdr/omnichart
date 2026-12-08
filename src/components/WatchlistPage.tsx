@@ -21,6 +21,7 @@ import {
   searchSymbols,
   SymbolSearchResult,
 } from "../services/marketData";
+import { MiniSparkline } from "./MiniSparkline";
 
 export const WatchlistPage: React.FC = () => {
   const {
@@ -50,6 +51,7 @@ export const WatchlistPage: React.FC = () => {
   const [sortKey, setSortKey] = useState<"name" | "price" | "sinceStart" | "change">("sinceStart");
   const [sortAsc, setSortAsc] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [sparklines, setSparklines] = useState<Record<string, number[]>>({});
 
   const [alertTargetSymbol, setAlertTargetSymbol] = useState<string | null>(null);
   const [alertPrice, setAlertPrice] = useState("");
@@ -90,7 +92,14 @@ export const WatchlistPage: React.FC = () => {
     if (allSyms.length === 0) return;
     setRefreshing(true);
     const quotes = await fetchWatchlistQuotes(allSyms).catch(() => []);
-    if (quotes.length > 0) updateWatchlistPrices(quotes);
+    if (quotes.length > 0) {
+      updateWatchlistPrices(quotes);
+      const spMap: Record<string, number[]> = {};
+      for (const q of quotes) {
+        if (q.sparkline) spMap[q.symbol.toUpperCase()] = q.sparkline;
+      }
+      setSparklines((prev) => ({ ...prev, ...spMap }));
+    }
     setRefreshing(false);
   };
 
@@ -406,6 +415,14 @@ export const WatchlistPage: React.FC = () => {
                             </button>
 
                             <div className="flex items-center gap-8 font-mono text-sm">
+                              <div className="hidden lg:flex items-center">
+                                <MiniSparkline
+                                  data={sparklines[item.symbol.toUpperCase()]}
+                                  positive={isUp24}
+                                  width={68}
+                                  height={22}
+                                />
+                              </div>
                               <div className="hidden md:block min-w-[80px] text-right text-[var(--oc-muted)]">
                                 {item.startPrice !== undefined
                                   ? item.startPrice.toFixed(item.startPrice < 10 ? 4 : 2)

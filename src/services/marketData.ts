@@ -189,6 +189,8 @@ export interface TickerQuote {
   symbol: string;
   price: number;
   changePercent: number;
+  currency?: string;
+  sparkline?: number[];
 }
 
 export async function fetchWatchlistQuotes(
@@ -216,6 +218,7 @@ export async function fetchWatchlistQuotes(
             symbol: item.symbol,
             price: parseFloat(item.lastPrice),
             changePercent: parseFloat(item.priceChangePercent),
+            currency: "USD",
           });
         }
       }
@@ -227,13 +230,21 @@ export async function fetchWatchlistQuotes(
   if (yahooSyms.length > 0 && isTauriEnv()) {
     try {
       const quotes = await invoke<
-        Array<{ symbol: string; price: number; change_percent: number }>
+        Array<{
+          symbol: string;
+          price: number;
+          change_percent: number;
+          currency?: string | null;
+          sparkline?: number[] | null;
+        }>
       >("fetch_yahoo_quotes", { symbols: yahooSyms });
       for (const q of quotes) {
         results.push({
           symbol: q.symbol,
           price: q.price,
           changePercent: q.change_percent,
+          currency: q.currency ?? undefined,
+          sparkline: q.sparkline ?? undefined,
         });
       }
     } catch {
@@ -265,6 +276,41 @@ export async function fetchSentiment(): Promise<SentimentData> {
     classification: d?.value_classification ?? "Neutral",
     timestamp: d?.timestamp ?? "",
   };
+}
+
+export interface CompanyOverview {
+  symbol: string;
+  name: string;
+  exchange: string;
+  currency: string;
+  sector: string;
+  industry: string;
+  logo_url: string;
+  website: string;
+  description: string;
+  price: number;
+  previous_close: number;
+  change_percent: number;
+  day_high: number | null;
+  day_low: number | null;
+  week52_high: number | null;
+  week52_low: number | null;
+  volume: number | null;
+}
+
+export async function fetchCompanyOverview(
+  symbol: string
+): Promise<CompanyOverview | null> {
+  if (isTauriEnv()) {
+    try {
+      return await invoke<CompanyOverview>("fetch_company_overview", {
+        symbol,
+      });
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
@@ -325,4 +371,226 @@ export async function fetchSymbolSectors(
     }
   }
   return fallback;
+}
+
+export interface EpsQuarterPoint {
+  label: string;
+  actual: number | null;
+  estimate: number | null;
+  difference: number | null;
+  surprise_pct: number | null;
+  next_date: string | null;
+}
+
+export interface FinancialPeriodPoint {
+  label: string;
+  revenue: number;
+  earnings: number | null;
+  profit_margin: number | null;
+}
+
+export interface CompanyFinancials {
+  symbol: string;
+  currency: string;
+  eps_quarterly: EpsQuarterPoint[];
+  financials_quarterly: FinancialPeriodPoint[];
+  financials_yearly: FinancialPeriodPoint[];
+}
+
+export async function fetchCompanyFinancials(
+  symbol: string
+): Promise<CompanyFinancials | null> {
+  if (!isTauriEnv()) return null;
+  try {
+    return await invoke<CompanyFinancials>("fetch_company_financials", {
+      symbol,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export interface CountryCompanyItem {
+  symbol: string;
+  name: string;
+  price: number;
+  change_percent: number;
+  market_cap: number | null;
+  currency: string;
+  sector: string;
+}
+
+export interface CountryDashboardData {
+  iso_numeric: string;
+  alpha2: string;
+  name: string;
+  flag_url: string;
+  capital: string;
+  region: string;
+  population: number;
+  currency_code: string;
+  currency_name: string;
+  top_companies: CountryCompanyItem[];
+}
+
+export async function fetchCountryDashboard(
+  isoNumeric: string
+): Promise<CountryDashboardData | null> {
+  if (!isTauriEnv()) return null;
+  try {
+    return await invoke<CountryDashboardData>("fetch_country_dashboard", {
+      isoNumeric,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export interface InstitutionalHolder {
+  organization: string;
+  pct_held: number;
+  value: number | null;
+  pct_change: number | null;
+}
+
+export interface InsiderTransaction {
+  name: string;
+  relation: string;
+  date: string;
+  text: string;
+  shares: number | null;
+  value: number | null;
+  is_buy: boolean;
+}
+
+export interface CompanyInsights {
+  symbol: string;
+  currency: string;
+  market_cap: number | null;
+  trailing_pe: number | null;
+  forward_pe: number | null;
+  dividend_yield: number | null;
+  target_low: number | null;
+  target_mean: number | null;
+  target_high: number | null;
+  analyst_count: number | null;
+  recommendation_key: string;
+  strong_buy: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  strong_sell: number;
+  institutions: InstitutionalHolder[];
+  insiders: InsiderTransaction[];
+  next_earnings_date: string | null;
+  ex_dividend_date: string | null;
+}
+
+export async function fetchCompanyInsights(
+  symbol: string
+): Promise<CompanyInsights | null> {
+  if (!isTauriEnv()) return null;
+  try {
+    return await invoke<CompanyInsights>("fetch_company_insights", {
+      symbol,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export interface ArticleContent {
+  url: string;
+  domain: string;
+  title: string;
+  site_name: string;
+  description: string;
+  image_url: string;
+  paragraphs: string[];
+}
+
+export async function fetchArticleContent(
+  url: string
+): Promise<ArticleContent | null> {
+  if (!isTauriEnv()) return null;
+  try {
+    return await invoke<ArticleContent>("fetch_article_content", { url });
+  } catch {
+    return null;
+  }
+}
+
+export interface ScreenerItem {
+  symbol: string;
+  name: string;
+  price: number;
+  change_percent: number;
+  volume: number;
+  market_cap: number | null;
+  trailing_pe: number | null;
+  dividend_yield: number | null;
+  sector: string;
+  currency: string;
+}
+
+export interface MarketMoversResponse {
+  region: string;
+  gainers: ScreenerItem[];
+  losers: ScreenerItem[];
+  most_active: ScreenerItem[];
+}
+
+export interface ScreenerFilter {
+  region: "ALL" | "US" | "EU";
+  sector: string;
+  min_market_cap: number | null;
+  max_pe: number | null;
+  min_dividend: number | null;
+  sort_by: string;
+  sort_dir: "DESC" | "ASC";
+}
+
+export interface HeatmapTile {
+  symbol: string;
+  name: string;
+  sector: string;
+  price: number;
+  change_percent: number;
+  market_cap: number;
+  currency: string;
+}
+
+export async function fetchMarketMovers(
+  region: "US" | "EU" | "CRYPTO"
+): Promise<MarketMoversResponse | null> {
+  if (!isTauriEnv()) return null;
+  try {
+    return await invoke<MarketMoversResponse>("fetch_market_movers", {
+      region,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function runYahooScreener(
+  filter: ScreenerFilter
+): Promise<ScreenerItem[]> {
+  if (!isTauriEnv()) return [];
+  try {
+    return await invoke<ScreenerItem[]>("run_yahoo_screener", { filter });
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchSectorHeatmap(
+  region: "US" | "EU"
+): Promise<HeatmapTile[]> {
+  if (!isTauriEnv()) return [];
+  try {
+    return await invoke<HeatmapTile[]>("fetch_sector_heatmap", { region });
+  } catch {
+    return [];
+  }
 }
