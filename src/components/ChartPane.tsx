@@ -792,22 +792,14 @@ export const ChartPane: React.FC<Props> = ({ pane }) => {
       onMouseDown={() => setActivePaneId(pane.id)}
       style={{
         borderColor: isActive ? hexToRgba(brandColor, 0.75) : undefined,
+        boxShadow: isActive
+          ? `0 0 0 1px ${hexToRgba(brandColor, 0.18)}, 0 12px 32px -12px ${hexToRgba(brandColor, 0.25)}`
+          : undefined,
       }}
       className={`relative flex flex-col rounded-2xl bg-[var(--oc-bg)] overflow-hidden border transition-colors ${
         isActive ? "" : "border-[var(--oc-border)]"
       }`}
     >
-      {/* Subtle Brand Top Accent Line */}
-      <div
-        className="h-[2px] w-full shrink-0"
-        style={{
-          background: `linear-gradient(90deg, ${brandColor}, ${hexToRgba(
-            brandColor,
-            0.2
-          )}, transparent)`,
-        }}
-      />
-
       {/* Pane Top Legend Overlay */}
       <div
         className="px-3.5 py-2 bg-[var(--oc-surface)] border-b border-[var(--oc-border)] flex flex-wrap items-center justify-between gap-2 text-xs z-10"

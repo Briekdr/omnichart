@@ -63,6 +63,8 @@ pub struct CompanyOverview {
     pub logo_url: String,
     pub website: String,
     pub description: String,
+    pub ceo: String,
+    pub hq_location: String,
     pub price: f64,
     pub previous_close: f64,
     pub change_percent: f64,
@@ -944,6 +946,8 @@ async fn fetch_company_overview(symbol: String) -> Result<CompanyOverview, Strin
             logo_url,
             website: String::new(),
             description: String::new(),
+            ceo: String::new(),
+            hq_location: String::new(),
             price,
             previous_close: prev,
             change_percent: pct,
@@ -1076,10 +1080,41 @@ async fn fetch_company_overview(symbol: String) -> Result<CompanyOverview, Strin
     let mut logo_url = String::new();
     let mut website = String::new();
     let mut description = String::new();
+    let mut ceo = String::new();
+    let mut hq_location = String::new();
 
     if let Some(Ok(resp)) = profile_res {
         if let Ok(json) = resp.json::<serde_json::Value>().await {
             if let Some(prof) = json.pointer("/quoteSummary/result/0/assetProfile") {
+                let city = prof.get("city").and_then(|v| v.as_str()).unwrap_or("").trim();
+                let country = prof.get("country").and_then(|v| v.as_str()).unwrap_or("").trim();
+                if !city.is_empty() && !country.is_empty() {
+                    hq_location = format!("{}, {}", city, country);
+                } else if !country.is_empty() {
+                    hq_location = country.to_string();
+                }
+                if let Some(officers) = prof.get("companyOfficers").and_then(|v| v.as_array()) {
+                    let found_ceo = officers.iter().find(|o| {
+                        let title = o
+                            .get("title")
+                            .and_then(|t| t.as_str())
+                            .unwrap_or("")
+                            .to_lowercase();
+                        title.contains("chief executive") || title.contains("ceo")
+                    });
+                    if let Some(officer) = found_ceo.or_else(|| officers.first()) {
+                        if let Some(cname) = officer.get("name").and_then(|n| n.as_str()) {
+                            ceo = cname
+                                .trim()
+                                .trim_start_matches("Mr. ")
+                                .trim_start_matches("Ms. ")
+                                .trim_start_matches("Mrs. ")
+                                .trim_start_matches("Dr. ")
+                                .trim()
+                                .to_string();
+                        }
+                    }
+                }
                 if let Some(w) = prof.get("website").and_then(|v| v.as_str()) {
                     let trimmed = w.trim();
                     if !trimmed.is_empty() {
@@ -1204,6 +1239,8 @@ async fn fetch_company_overview(symbol: String) -> Result<CompanyOverview, Strin
         logo_url,
         website,
         description,
+        ceo,
+        hq_location,
         price,
         previous_close,
         change_percent,
@@ -1629,9 +1666,27 @@ fn iso_numeric_to_alpha2(iso: &str) -> Option<&'static str> {
     }
 }
 
+static COUNTRY_DASH_CACHE: std::sync::OnceLock<
+    tokio::sync::RwLock<std::collections::HashMap<String, (std::time::Instant, CountryDashboardData)>>,
+> = std::sync::OnceLock::new();
+
+fn country_cache_lock(
+) -> &'static tokio::sync::RwLock<std::collections::HashMap<String, (std::time::Instant, CountryDashboardData)>> {
+    COUNTRY_DASH_CACHE.get_or_init(|| tokio::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
 #[tauri::command]
 async fn fetch_country_dashboard(iso_numeric: String) -> Result<CountryDashboardData, String> {
     let clean_iso = format!("{:0>3}", iso_numeric.trim());
+    {
+        let guard = country_cache_lock().read().await;
+        if let Some((ts, cached)) = guard.get(&clean_iso) {
+            if ts.elapsed().as_secs() < 600 {
+                return Ok(cached.clone());
+            }
+        }
+    }
+
     let client = build_client()?;
 
     let alpha2 = iso_numeric_to_alpha2(&clean_iso)
@@ -1650,78 +1705,28 @@ async fn fetch_country_dashboard(iso_numeric: String) -> Result<CountryDashboard
         flag_url = format!("https://flagcdn.com/{}.svg", alpha2.to_lowercase());
     }
 
-    let wb_country_url = format!(
-        "https://api.worldbank.org/v2/country/{}?format=json",
-        alpha2
-    );
-    let wb_pop_url = format!(
-        "https://api.worldbank.org/v2/country/{}/indicator/SP.POP.TOTL?format=json&mrv=1",
+    let rest_url = format!(
+        "https://restcountries.com/v3.1/alpha/{}?fields=name,capital,region,population,currencies",
         alpha2
     );
 
-    let (wb_res, pop_res, yahoo_auth) = tokio::join!(
+    let (rest_res, screener_res) = tokio::join!(
         async {
             if alpha2.is_empty() {
                 return None;
             }
-            client.get(&wb_country_url).send().await.ok()
+            client
+                .get(&rest_url)
+                .timeout(std::time::Duration::from_secs(3))
+                .send()
+                .await
+                .ok()
         },
         async {
             if alpha2.is_empty() {
                 return None;
             }
-            client.get(&wb_pop_url).send().await.ok()
-        },
-        fetch_yahoo_cookie_and_crumb(&client)
-    );
-
-    if let Some(resp) = wb_res {
-        if resp.status().is_success() {
-            if let Ok(json) = resp.json::<serde_json::Value>().await {
-                if let Some(obj) = json.get(1).and_then(|arr| arr.get(0)) {
-                    if let Some(n) = obj.get("name").and_then(|v| v.as_str()) {
-                        name = n.to_string();
-                    }
-                    if let Some(cap) = obj.get("capitalCity").and_then(|v| v.as_str()) {
-                        capital = cap.to_string();
-                    }
-                    if let Some(reg) = obj
-                        .get("region")
-                        .and_then(|r| r.get("value"))
-                        .and_then(|v| v.as_str())
-                    {
-                        region = reg.to_string();
-                    }
-                    if let Some(inc) = obj
-                        .get("incomeLevel")
-                        .and_then(|i| i.get("value"))
-                        .and_then(|v| v.as_str())
-                    {
-                        currency_name = inc.to_string();
-                    }
-                }
-            }
-        }
-    }
-
-    if let Some(resp) = pop_res {
-        if resp.status().is_success() {
-            if let Ok(json) = resp.json::<serde_json::Value>().await {
-                if let Some(val) = json
-                    .get(1)
-                    .and_then(|arr| arr.get(0))
-                    .and_then(|row| row.get("value"))
-                    .and_then(|v| v.as_u64())
-                {
-                    population = val;
-                }
-            }
-        }
-    }
-
-    let mut top_companies: Vec<CountryCompanyItem> = Vec::new();
-    if !alpha2.is_empty() {
-        if let Ok((cookie_header, crumb)) = yahoo_auth {
+            let (cookie_header, crumb) = fetch_yahoo_cookie_and_crumb(&client).await.ok()?;
             let screener_url = format!(
                 "https://query1.finance.yahoo.com/v1/finance/screener?crumb={}",
                 crumb
@@ -1739,71 +1744,48 @@ async fn fetch_country_dashboard(iso_numeric: String) -> Result<CountryDashboard
                     ]
                 }
             });
-
-            if let Ok(resp) = client
+            client
                 .post(&screener_url)
                 .header(reqwest::header::COOKIE, &cookie_header)
+                .timeout(std::time::Duration::from_secs(5))
                 .json(&body)
                 .send()
                 .await
-            {
-                if resp.status().is_success() {
-                    if let Ok(sjson) = resp.json::<serde_json::Value>().await {
-                        if let Some(quotes) = sjson
-                            .get("finance")
-                            .and_then(|f| f.get("result"))
-                            .and_then(|r| r.get(0))
-                            .and_then(|r| r.get("quotes"))
-                            .and_then(|q| q.as_array())
-                        {
-                            for q in quotes {
-                                let sym = q
-                                    .get("symbol")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("")
-                                    .to_string();
-                                if sym.is_empty() {
-                                    continue;
-                                }
-                                let cname = q
-                                    .get("longName")
-                                    .or_else(|| q.get("shortName"))
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or(&sym)
-                                    .to_string();
-                                let price = q
-                                    .get("regularMarketPrice")
-                                    .and_then(|v| v.as_f64())
-                                    .unwrap_or(0.0);
-                                let change_percent = q
-                                    .get("regularMarketChangePercent")
-                                    .and_then(|v| v.as_f64())
-                                    .unwrap_or(0.0);
-                                let market_cap = q.get("marketCap").and_then(|v| v.as_f64());
-                                let currency = q
-                                    .get("currency")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("")
-                                    .to_string();
-                                if currency_code.is_empty() && !currency.is_empty() {
-                                    currency_code = currency.clone();
-                                }
-                                let sector = q
-                                    .get("sector")
-                                    .or_else(|| q.get("industry"))
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("")
-                                    .to_string();
+                .ok()
+        }
+    );
 
-                                top_companies.push(CountryCompanyItem {
-                                    symbol: sym,
-                                    name: cname,
-                                    price,
-                                    change_percent,
-                                    market_cap,
-                                    currency,
-                                    sector,
-                                });
+    if let Some(resp) = rest_res {
+        if resp.status().is_success() {
+            if let Ok(json) = resp.json::<serde_json::Value>().await {
+                let obj = if json.is_array() {
+                    json.get(0).cloned()
+                } else {
+                    Some(json)
+                };
+                if let Some(obj) = obj {
+                    if let Some(n) = obj.pointer("/name/common").and_then(|v| v.as_str()) {
+                        name = n.to_string();
+                    }
+                    if let Some(cap) = obj
+                        .get("capital")
+                        .and_then(|c| c.as_array())
+                        .and_then(|a| a.first())
+                        .and_then(|v| v.as_str())
+                    {
+                        capital = cap.to_string();
+                    }
+                    if let Some(reg) = obj.get("region").and_then(|v| v.as_str()) {
+                        region = reg.to_string();
+                    }
+                    if let Some(pop) = obj.get("population").and_then(|v| v.as_u64()) {
+                        population = pop;
+                    }
+                    if let Some(curs) = obj.get("currencies").and_then(|v| v.as_object()) {
+                        if let Some((code, meta)) = curs.iter().next() {
+                            currency_code = code.to_string();
+                            if let Some(cname) = meta.get("name").and_then(|v| v.as_str()) {
+                                currency_name = cname.to_string();
                             }
                         }
                     }
@@ -1812,8 +1794,70 @@ async fn fetch_country_dashboard(iso_numeric: String) -> Result<CountryDashboard
         }
     }
 
-    Ok(CountryDashboardData {
-        iso_numeric: clean_iso,
+    let mut top_companies: Vec<CountryCompanyItem> = Vec::new();
+    if let Some(resp) = screener_res {
+        if resp.status().is_success() {
+            if let Ok(sjson) = resp.json::<serde_json::Value>().await {
+                if let Some(quotes) = sjson
+                    .pointer("/finance/result/0/quotes")
+                    .and_then(|q| q.as_array())
+                {
+                    for q in quotes {
+                        let sym = q
+                            .get("symbol")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        if sym.is_empty() {
+                            continue;
+                        }
+                        let cname = q
+                            .get("longName")
+                            .or_else(|| q.get("shortName"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(&sym)
+                            .to_string();
+                        let price = q
+                            .get("regularMarketPrice")
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(0.0);
+                        let change_percent = q
+                            .get("regularMarketChangePercent")
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(0.0);
+                        let market_cap = q.get("marketCap").and_then(|v| v.as_f64());
+                        let currency = q
+                            .get("currency")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        if currency_code.is_empty() && !currency.is_empty() {
+                            currency_code = currency.clone();
+                        }
+                        let sector = q
+                            .get("sector")
+                            .or_else(|| q.get("industry"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+
+                        top_companies.push(CountryCompanyItem {
+                            symbol: sym,
+                            name: cname,
+                            price,
+                            change_percent,
+                            market_cap,
+                            currency,
+                            sector,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    let result = CountryDashboardData {
+        iso_numeric: clean_iso.clone(),
         alpha2,
         name,
         flag_url,
@@ -1823,7 +1867,14 @@ async fn fetch_country_dashboard(iso_numeric: String) -> Result<CountryDashboard
         currency_code,
         currency_name,
         top_companies,
-    })
+    };
+
+    if !result.top_companies.is_empty() || !result.name.is_empty() {
+        let mut w = country_cache_lock().write().await;
+        w.insert(clean_iso, (std::time::Instant::now(), result.clone()));
+    }
+
+    Ok(result)
 }
 
 #[tauri::command]
@@ -2785,6 +2836,140 @@ async fn fetch_sector_heatmap(region: String) -> Result<Vec<HeatmapTile>, String
     Ok(tiles)
 }
 
+#[tauri::command]
+async fn find_wikipedia_url(query: String) -> Result<String, String> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Ok(String::new());
+    }
+    let client = build_client()?;
+    let mut enc = String::new();
+    for b in q.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => enc.push(b as char),
+            b' ' => enc.push_str("%20"),
+            _ => enc.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    let url = format!(
+        "https://en.wikipedia.org/w/api.php?action=opensearch&search={}&limit=1&namespace=0&format=json",
+        enc
+    );
+    if let Ok(resp) = client
+        .get(&url)
+        .timeout(std::time::Duration::from_secs(4))
+        .send()
+        .await
+    {
+        if let Ok(json) = resp.json::<serde_json::Value>().await {
+            if let Some(found_url) = json.pointer("/3/0").and_then(|v| v.as_str()) {
+                if !found_url.is_empty() {
+                    return Ok(found_url.to_string());
+                }
+            }
+        }
+    }
+    Ok(format!("https://en.wikipedia.org/wiki/{}", q.replace(' ', "_")))
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct CeoInfo {
+    pub url: String,
+    pub origin: String,
+}
+
+fn extract_origin_from_bio(extract: &str) -> String {
+    let first_sentence = extract.split('.').next().unwrap_or(extract);
+    let lower = first_sentence.to_lowercase();
+    let nationalities = [
+        ("taiwanese-american", "Taiwanees-Amerikaans"),
+        ("chinese-american", "Chinees-Amerikaans"),
+        ("indian-american", "Indiaas-Amerikaans"),
+        ("south african-american", "Zuid-Afrikaans-Amerikaans"),
+        ("canadian-american", "Canadees-Amerikaans"),
+        ("british-american", "Brits-Amerikaans"),
+        ("french-american", "Frans-Amerikaans"),
+        ("german-american", "Duits-Amerikaans"),
+        ("israeli-american", "Israëlisch-Amerikaans"),
+        ("american", "Amerikaans"),
+        ("belgian", "Belgisch"),
+        ("dutch", "Nederlands"),
+        ("french", "Frans"),
+        ("german", "Duits"),
+        ("british", "Brits"),
+        ("english", "Brits"),
+        ("scottish", "Schots"),
+        ("swiss", "Zwitsers"),
+        ("swedish", "Zweeds"),
+        ("danish", "Deens"),
+        ("norwegian", "Noors"),
+        ("finnish", "Fins"),
+        ("italian", "Italiaans"),
+        ("spanish", "Spaans"),
+        ("portuguese", "Portugees"),
+        ("irish", "Iers"),
+        ("austrian", "Oostenrijks"),
+        ("canadian", "Canadees"),
+        ("australian", "Australisch"),
+        ("chinese", "Chinees"),
+        ("taiwanese", "Taiwanees"),
+        ("japanese", "Japans"),
+        ("south korean", "Zuid-Koreaans"),
+        ("korean", "Koreaans"),
+        ("indian", "Indiaas"),
+        ("israeli", "Israëlisch"),
+        ("brazilian", "Braziliaans"),
+        ("mexican", "Mexicaans"),
+        ("singaporean", "Singaporees"),
+        ("south african", "Zuid-Afrikaans"),
+        ("polish", "Pools"),
+        ("russian", "Russisch"),
+    ];
+    for (eng, nl) in nationalities {
+        if lower.contains(eng) {
+            return nl.to_string();
+        }
+    }
+    String::new()
+}
+
+#[tauri::command]
+async fn fetch_ceo_info(name: String) -> Result<CeoInfo, String> {
+    let q = name.trim();
+    if q.is_empty() {
+        return Ok(CeoInfo {
+            url: String::new(),
+            origin: String::new(),
+        });
+    }
+    let url = find_wikipedia_url(q.to_string()).await?;
+    let mut origin = String::new();
+    if let Some(slug) = url.rsplit('/').next() {
+        if !slug.is_empty() && !slug.contains('?') {
+            let client = build_client()?;
+            let summary_url = format!(
+                "https://en.wikipedia.org/api/rest_v1/page/summary/{}",
+                slug
+            );
+            if let Ok(resp) = client
+                .get(&summary_url)
+                .timeout(std::time::Duration::from_secs(4))
+                .send()
+                .await
+            {
+                if resp.status().is_success() {
+                    if let Ok(json) = resp.json::<serde_json::Value>().await {
+                        if let Some(ext) = json.get("extract").and_then(|v| v.as_str()) {
+                            origin = extract_origin_from_bio(ext);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(CeoInfo { url, origin })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -2805,7 +2990,9 @@ pub fn run() {
             fetch_article_content,
             fetch_market_movers,
             run_yahoo_screener,
-            fetch_sector_heatmap
+            fetch_sector_heatmap,
+            find_wikipedia_url,
+            fetch_ceo_info
         ])
         .run(tauri::generate_context!())
         .expect("error while running OmniChart");

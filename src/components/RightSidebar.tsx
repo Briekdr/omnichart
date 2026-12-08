@@ -20,8 +20,10 @@ import {
   fetchCompanyInsights,
   fetchCompanyOverview,
   fetchNews,
+  fetchPersonalCalendarEvents,
   fetchSentiment,
   fetchWatchlistQuotes,
+  PersonalCalendarEvent,
   searchSymbols,
   SymbolSearchResult,
 } from "../services/marketData";
@@ -47,6 +49,7 @@ export const RightSidebar: React.FC<Props> = ({ width }) => {
     setRightPanelTab,
     showRightPanel,
     watchlist,
+    portfolio,
     addWatchlistSymbol,
     removeWatchlistSymbol,
     updateWatchlistPrices,
@@ -62,6 +65,7 @@ export const RightSidebar: React.FC<Props> = ({ width }) => {
     aiSettings,
     addDrawingToPane,
     openArticleReader,
+    openCompanyDashboard,
   } = useTerminalStore();
 
   const t = TRANSLATIONS[language];
@@ -75,6 +79,18 @@ export const RightSidebar: React.FC<Props> = ({ width }) => {
 
   const [news, setNews] = useState<NewsItem[]>([]);
   const [sentiment, setSentiment] = useState<SentimentData | null>(null);
+  const [calendarEvents, setCalendarEvents] = useState<PersonalCalendarEvent[]>([]);
+
+  useEffect(() => {
+    if (rightPanelTab !== "news") return;
+    let active = true;
+    fetchPersonalCalendarEvents([...portfolio, ...watchlist], language).then((evs) => {
+      if (active) setCalendarEvents(evs.slice(0, 6));
+    });
+    return () => {
+      active = false;
+    };
+  }, [rightPanelTab, portfolio, watchlist, language]);
   const [newsLoading, setNewsLoading] = useState(false);
 
   const [chatPrompt, setChatPrompt] = useState("");
@@ -494,6 +510,53 @@ export const RightSidebar: React.FC<Props> = ({ width }) => {
                 </strong>
               </div>
             </div>
+
+            {calendarEvents.length > 0 && (
+              <div>
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold mb-2">
+                  <Calendar className="w-3.5 h-3.5 text-[#089981]" />
+                  <span>
+                    {language === "nl"
+                      ? "Jouw Cijfers & Dividend"
+                      : "Your Earnings & Dividend"}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {calendarEvents.map((ev) => (
+                    <button
+                      key={`${ev.symbol}-${ev.kind}`}
+                      type="button"
+                      onClick={() => openCompanyDashboard(ev.symbol, ev.name)}
+                      className="w-full flex items-center justify-between p-2.5 rounded-2xl bg-[var(--oc-bg)] hover:bg-[var(--oc-elevated)] border border-[var(--oc-border)] text-left transition"
+                    >
+                      <div className="min-w-0 pr-2">
+                        <div className="font-mono font-semibold text-xs">
+                          {ev.symbol}{" "}
+                          <span className="font-sans font-normal text-[10px] text-[var(--oc-muted)]">
+                            ·{" "}
+                            {ev.kind === "earnings"
+                              ? language === "nl"
+                                ? "Cijfers"
+                                : "Earnings"
+                              : "Ex-Div"}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[var(--oc-muted)] truncate">
+                          {ev.name}
+                        </div>
+                      </div>
+                      <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-[var(--oc-elevated)] text-[var(--oc-text)] shrink-0">
+                        {ev.daysAway === 0
+                          ? language === "nl"
+                            ? "Vandaag"
+                            : "Today"
+                          : `${ev.daysAway}d (${ev.shortDate})`}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div>
               <div className="flex items-center gap-1.5 text-[11px] font-semibold mb-2">

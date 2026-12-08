@@ -19,9 +19,11 @@ import {
 import { useTerminalStore } from "../store/useTerminalStore";
 import {
   fetchNews,
+  fetchPersonalCalendarEvents,
   fetchSentiment,
   fetchWatchlistQuotes,
   isTauriEnv,
+  PersonalCalendarEvent,
   searchSymbols,
   SymbolSearchResult,
 } from "../services/marketData";
@@ -86,6 +88,24 @@ export const HomeScreen: React.FC = () => {
     "all" | "crypto" | "stocks" | "forex" | "commodities"
   >("all");
   const [feedTab, setFeedTab] = useState<"news" | "macro">("news");
+  const [calendarEvents, setCalendarEvents] = useState<PersonalCalendarEvent[]>([]);
+  const [calendarLoading, setCalendarLoading] = useState(false);
+
+  useEffect(() => {
+    if (feedTab !== "macro") return;
+    let active = true;
+    setCalendarLoading(true);
+    fetchPersonalCalendarEvents([...portfolio, ...watchlist], language)
+      .then((evs) => {
+        if (active) setCalendarEvents(evs);
+      })
+      .finally(() => {
+        if (active) setCalendarLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [feedTab, portfolio, watchlist, language]);
 
   const activePane = panes.find((p) => p.id === activePaneId) ?? panes[0];
 
@@ -218,25 +238,25 @@ export const HomeScreen: React.FC = () => {
           >
             <span>{t.terminal}</span>
             <span className="font-mono opacity-85">{activePane.symbol}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto px-10 pb-10 z-10">
-        <div className="max-w-[1400px] w-full mx-auto pt-8 space-y-12">
+      <main className="flex-1 overflow-y-auto px-10 py-10 z-10 flex flex-col">
+        <div className="max-w-[1400px] w-full mx-auto my-auto pt-8 pb-4 space-y-12">
           {/* Calm Centered Spotlight Search + Single Dock */}
-          <section className="flex flex-col items-center text-center space-y-6">
-            <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight">
+          <section className="relative z-30 flex flex-col items-center text-center space-y-6">
+            <h1 className="oc-enter text-4xl sm:text-5xl font-semibold tracking-tight">
               {t.heroTitle}
             </h1>
 
-            <form onSubmit={handleSearch} className="relative w-full max-w-2xl">
-              <div className="relative flex items-center bg-[var(--oc-surface)] border border-[var(--oc-border)] focus-within:border-[var(--oc-accent)] rounded-full p-2 shadow-sm transition-all duration-200">
+            <form onSubmit={handleSearch} className="oc-enter oc-delay-1 relative z-30 w-full max-w-2xl">
+              <div className="relative flex items-center bg-[var(--oc-surface)] border border-[var(--oc-border)] focus-within:border-[var(--oc-accent)] focus-within:shadow-[0_12px_36px_rgba(0,0,0,0.28)] rounded-full p-2 shadow-sm transition-all duration-200">
                 <Search className="w-5 h-5 text-[var(--oc-muted)] ml-5 shrink-0" />
                 <input
                   type="text"
+                  spellCheck={false}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t.searchPlaceholder}
@@ -252,7 +272,7 @@ export const HomeScreen: React.FC = () => {
 
               {(searching || searchResults.length > 0) &&
                 query.trim().length >= 2 && (
-                  <div className="absolute left-0 right-0 top-[62px] bg-[var(--oc-surface)]/95 backdrop-blur-2xl border border-[var(--oc-border)] rounded-3xl shadow-[0_24px_64px_rgba(0,0,0,0.55)] z-50 max-h-80 overflow-y-auto p-2 text-left">
+                  <div className="absolute left-0 right-0 top-[64px] bg-[var(--oc-surface)] border border-[var(--oc-border)] rounded-3xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] z-50 max-h-80 overflow-y-auto p-2 text-left">
                     {searching && searchResults.length === 0 ? (
                       <div className="px-4 py-4 text-xs text-[var(--oc-muted)] flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-[var(--oc-accent)] animate-pulse" />
@@ -305,7 +325,7 @@ export const HomeScreen: React.FC = () => {
             </form>
 
             {/* Single Clean Action Dock */}
-            <div className="inline-flex flex-wrap items-center justify-center gap-1.5 p-1.5 rounded-full bg-[var(--oc-surface)] border border-[var(--oc-border)]">
+            <div className="oc-enter oc-delay-2 relative z-10 inline-flex flex-wrap items-center justify-center gap-1.5 p-1.5 rounded-full bg-[var(--oc-surface)] border border-[var(--oc-border)] shadow-sm">
               <button
                 onClick={(e) => {
                   const r = e.currentTarget.getBoundingClientRect();
@@ -393,9 +413,9 @@ export const HomeScreen: React.FC = () => {
           </section>
 
           {/* Balanced Two-Card Grid: Markets & Feed */}
-          <section className="grid lg:grid-cols-12 gap-6 items-stretch">
+          <section className="relative z-10 grid lg:grid-cols-12 gap-6 items-stretch">
             {/* Clean Unified Markets Card */}
-            <div className="lg:col-span-7 rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-6 flex flex-col">
+            <div className="oc-enter oc-delay-3 lg:col-span-7 rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] hover:border-[var(--oc-muted)]/30 p-6 flex flex-col transition-colors duration-200">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <h2 className="text-sm font-semibold tracking-tight">
                   {t.markets}
@@ -413,9 +433,9 @@ export const HomeScreen: React.FC = () => {
                     <button
                       key={c.id}
                       onClick={() => setActiveCategory(c.id)}
-                      className={`px-3 py-1 rounded-full text-xs transition ${
+                      className={`px-3 py-1 rounded-full text-xs transition-all duration-200 active:scale-[0.96] ${
                         activeCategory === c.id
-                          ? "bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] font-medium"
+                          ? "bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] font-medium shadow-sm"
                           : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
                       }`}
                     >
@@ -446,7 +466,7 @@ export const HomeScreen: React.FC = () => {
                       <button
                         key={item.symbol}
                         onClick={() => openChartWithSymbol(item.symbol, item.name)}
-                        className="flex items-center justify-between px-3 py-3 rounded-2xl hover:bg-[var(--oc-elevated)] transition text-left"
+                        className="group flex items-center justify-between px-3 py-3 rounded-2xl hover:bg-[var(--oc-elevated)] hover:translate-x-0.5 active:scale-[0.99] transition-all duration-150 text-left"
                       >
                         <div>
                           <div className="font-mono font-semibold text-sm">
@@ -484,14 +504,14 @@ export const HomeScreen: React.FC = () => {
             </div>
 
             {/* Clean Unified News / Macro Card */}
-            <div className="lg:col-span-5 rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-6 flex flex-col">
+            <div className="oc-enter oc-delay-4 lg:col-span-5 rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] hover:border-[var(--oc-muted)]/30 p-6 flex flex-col transition-colors duration-200">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex gap-1 p-1 rounded-full bg-[var(--oc-elevated)] border border-[var(--oc-border)]">
                   <button
                     onClick={() => setFeedTab("news")}
-                    className={`flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs transition ${
+                    className={`flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs transition-all duration-200 active:scale-[0.96] ${
                       feedTab === "news"
-                        ? "bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] font-medium"
+                        ? "bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] font-medium shadow-sm"
                         : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
                     }`}
                   >
@@ -500,9 +520,9 @@ export const HomeScreen: React.FC = () => {
                   </button>
                   <button
                     onClick={() => setFeedTab("macro")}
-                    className={`flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs transition ${
+                    className={`flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs transition-all duration-200 active:scale-[0.96] ${
                       feedTab === "macro"
-                        ? "bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] font-medium"
+                        ? "bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] font-medium shadow-sm"
                         : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
                     }`}
                   >
@@ -531,10 +551,10 @@ export const HomeScreen: React.FC = () => {
                         key={idx}
                         type="button"
                         onClick={() => openArticleReader(item)}
-                        className="w-full text-left group flex items-start justify-between gap-3 py-3.5 first:pt-1 last:pb-1 hover:opacity-85 transition"
+                        className="w-full text-left group flex items-start justify-between gap-3 py-3.5 first:pt-1 last:pb-1 hover:translate-x-0.5 active:scale-[0.99] transition-all duration-150"
                       >
                         <div>
-                          <div className="text-sm leading-snug line-clamp-2">
+                          <div className="text-sm leading-snug line-clamp-2 group-hover:text-[var(--oc-accent)] transition-colors duration-150">
                             {item.title}
                           </div>
                           <div className="text-xs text-[var(--oc-muted)] mt-1">
@@ -542,24 +562,90 @@ export const HomeScreen: React.FC = () => {
                             {item.pub_date ? ` • ${formatNewsTime(item.pub_date, language)}` : ""}
                           </div>
                         </div>
-                        <ExternalLink className="w-4 h-4 text-[var(--oc-muted)] shrink-0 mt-0.5 opacity-60 group-hover:opacity-100" />
+                        <ExternalLink className="w-4 h-4 text-[var(--oc-muted)] shrink-0 mt-0.5 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-150" />
                       </button>
                     ))
                   )}
                 </div>
               ) : (
-                <div className="divide-y divide-[var(--oc-border)] flex-1">
-                  {MACRO_EVENTS.map((ev, i) => (
-                    <div
-                      key={i}
-                      className="flex items-center justify-between py-3.5 first:pt-1 last:pb-1 text-sm"
-                    >
-                      <span>{ev.title}</span>
-                      <span className="font-mono text-xs text-[var(--oc-muted)]">
-                        {ev.region} • {ev.time}
-                      </span>
+                <div className="space-y-3 flex-1 overflow-y-auto max-h-[340px] pr-1">
+                  {calendarLoading && calendarEvents.length === 0 ? (
+                    <div className="py-4 text-xs text-[var(--oc-muted)] text-center">
+                      {language === "nl"
+                        ? "Cijfers & dividenddata voor jouw aandelen ophalen..."
+                        : "Loading earnings & dividend dates..."}
                     </div>
-                  ))}
+                  ) : calendarEvents.length > 0 ? (
+                    <div className="divide-y divide-[var(--oc-border)]">
+                      {calendarEvents.map((ev) => (
+                        <button
+                          key={`${ev.symbol}-${ev.kind}`}
+                          type="button"
+                          onClick={() => openCompanyDashboard(ev.symbol, ev.name)}
+                          className="w-full flex items-center justify-between py-2.5 text-left hover:translate-x-0.5 transition-all duration-150"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                                ev.kind === "earnings"
+                                  ? "bg-[var(--oc-accent)]/15 text-[var(--oc-accent)]"
+                                  : "bg-[#089981]/15 text-[#089981]"
+                              }`}
+                            >
+                              {ev.kind === "earnings"
+                                ? language === "nl"
+                                  ? "Cijfers"
+                                  : "Earnings"
+                                : "Ex-Div"}
+                            </span>
+                            <span className="font-mono font-semibold text-xs">
+                              {ev.symbol}
+                            </span>
+                            <span className="text-xs text-[var(--oc-muted)] truncate">
+                              {ev.name}
+                            </span>
+                          </div>
+                          <span className="font-mono text-xs text-[var(--oc-text)] shrink-0 ml-2">
+                            {ev.daysAway === 0
+                              ? language === "nl"
+                                ? "Vandaag"
+                                : "Today"
+                              : language === "nl"
+                              ? `Over ${ev.daysAway}d`
+                              : `In ${ev.daysAway}d`}{" "}
+                            <span className="text-[var(--oc-muted)]">
+                              ({ev.shortDate})
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-xs text-[var(--oc-muted)] py-2">
+                      {language === "nl"
+                        ? "Geen aankomende cijfers of ex-dividenddatums gevonden voor je portfolio/watchlist."
+                        : "No upcoming earnings or ex-dividend dates found for your portfolio/watchlist."}
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-[var(--oc-border)]">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--oc-muted)] mb-1">
+                      Macro
+                    </div>
+                    <div className="divide-y divide-[var(--oc-border)]">
+                      {MACRO_EVENTS.map((ev, i) => (
+                        <div
+                          key={i}
+                          className="flex items-center justify-between py-2 text-xs text-[var(--oc-muted)]"
+                        >
+                          <span>{ev.title}</span>
+                          <span className="font-mono">
+                            {ev.region} • {ev.time}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

@@ -156,3 +156,65 @@ select {
 .portfolio-screen-out {
   animation: portfolioScreenOut 360ms cubic-bezier(0.7, 0, 0.84, 0) forwards;
 }
+
+@keyframes ocRiseIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.oc-enter {
+  opacity: 0;
+  animation: ocRiseIn 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.oc-delay-1 {
+  animation-delay: 55ms;
+}
+
+.oc-delay-2 {
+  animation-delay: 110ms;
+}
+
+.oc-delay-3 {
+  animation-delay: 165ms;
+}
+
+.oc-delay-4 {
+  animation-delay: 220ms;
+}
+
+@keyframes chatMsgUserIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(10px, 16px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes chatMsgAiIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-6px, 12px, 0) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.chat-msg-user {
+  animation: chatMsgUserIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.chat-msg-ai {
+  animation: chatMsgAiIn 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}

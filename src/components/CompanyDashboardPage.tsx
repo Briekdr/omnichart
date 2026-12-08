@@ -14,13 +14,18 @@ import {
   ExternalLink,
   Globe,
   GripVertical,
+  MapPin,
   Newspaper,
   Pencil,
   Plus,
   RotateCcw,
+  ShieldAlert,
   TrendingDown,
   TrendingUp,
+  User,
+  X,
 } from "lucide-react";
+import { MiniSparkline } from "./MiniSparkline";
 import {
   ColorType,
   IChartApi,
@@ -29,10 +34,12 @@ import {
 } from "lightweight-charts";
 import { useTerminalStore } from "../store/useTerminalStore";
 import {
+  CeoInfo,
   CompanyFinancials,
   CompanyInsights,
   CompanyOverview,
   fetchCandles,
+  fetchCeoInfo,
   fetchCompanyFinancials,
   fetchCompanyInsights,
   fetchCompanyOverview,
@@ -108,6 +115,7 @@ export const CompanyDashboardPage: React.FC = () => {
   const {
     language,
     theme,
+    aiSettings,
     selectedCompany,
     closeCompanyDashboard,
     setActiveSymbol,
@@ -124,6 +132,20 @@ export const CompanyDashboardPage: React.FC = () => {
 
   const [closing, setClosing] = useState(false);
   const [overview, setOverview] = useState<CompanyOverview | null>(null);
+  const [ceoInfo, setCeoInfo] = useState<CeoInfo | null>(null);
+
+  useEffect(() => {
+    setCeoInfo(null);
+    const ceoName = overview?.ceo?.trim();
+    if (!ceoName) return;
+    let active = true;
+    fetchCeoInfo(ceoName).then((info) => {
+      if (active) setCeoInfo(info);
+    });
+    return () => {
+      active = false;
+    };
+  }, [overview?.ceo]);
   const [financials, setFinancials] = useState<CompanyFinancials | null>(null);
   const [financialsLoading, setFinancialsLoading] = useState(true);
   const [insights, setInsights] = useState<CompanyInsights | null>(null);
@@ -138,6 +160,123 @@ export const CompanyDashboardPage: React.FC = () => {
   const [showAlertInput, setShowAlertInput] = useState(false);
   const [alertPrice, setAlertPrice] = useState("");
   const [alertCond, setAlertCond] = useState<"above" | "below">("above");
+
+  const [aiBriefOpen, setAiBriefOpen] = useState(false);
+  const [aiBriefBusy, setAiBriefBusy] = useState(false);
+  const [aiBrief, setAiBrief] = useState<{
+    strengths: string;
+    risks: string;
+    valuation: string;
+    conclusion: string;
+  } | null>(null);
+
+  const runCompanyAiSummary = async () => {
+    setAiBriefOpen(true);
+    setAiBriefBusy(true);
+    const isNl = language === "nl";
+    try {
+      const latestYear = financials?.financials_yearly?.[0];
+      const prevYear = financials?.financials_yearly?.[1];
+      const revGrowth =
+        latestYear && prevYear && prevYear.revenue > 0
+          ? ((latestYear.revenue - prevYear.revenue) / prevYear.revenue) * 100
+          : null;
+      const upsidePct =
+        insights?.target_mean && displayPrice > 0
+          ? ((insights.target_mean - displayPrice) / displayPrice) * 100
+          : null;
+
+      if (aiSettings.provider !== "local" && aiSettings.apiKey.trim()) {
+        const promptData = [
+          `Bedrijf: ${displayName} (${symbol}), Sector: ${overview?.sector || "n/a"}, HQ: ${overview?.hq_location || "n/a"}, CEO: ${overview?.ceo || "n/a"}`,
+          `Koers: ${displayPrice.toFixed(2)} ${overview?.currency || "USD"} (vandaag ${displayPct.toFixed(2)}%)`,
+          `Waardering: MCap=${insights?.market_cap ?? "n/a"}, TrailingPE=${insights?.trailing_pe?.toFixed(1) ?? "n/a"}, FwdPE=${insights?.forward_pe?.toFixed(1) ?? "n/a"}, DivYield=${insights?.dividend_yield?.toFixed(2) ?? "0"}%`,
+          `Financieel: Omzet=${latestYear?.revenue ?? "n/a"}, OmzetgroeiYoY=${revGrowth !== null ? `${revGrowth.toFixed(1)}%` : "n/a"}, Winstmarge=${latestYear?.profit_margin?.toFixed(1) ?? "n/a"}%`,
+          `Analisten: Doel=${insights?.target_mean?.toFixed(2) ?? "n/a"} (${upsidePct !== null ? `${upsidePct.toFixed(1)}%` : "n/a"}), Advies=${insights?.recommendation_key || "n/a"} (${insights?.analyst_count ?? 0} analisten)`,
+          `Insiders (laatste 3): ${insights?.insiders?.slice(0, 3).map((i) => `${i.name} (${i.text})`).join("; ") || "geen"}`,
+          `Nieuws: ${news.slice(0, 3).map((n) => n.title).join("; ") || "geen"}`,
+        ].join("\n");
+
+        const endpoint = aiSettings.apiUrl.replace(/\/$/, "");
+        const url = endpoint.endsWith("/chat/completions")
+          ? endpoint
+          : `${endpoint}/chat/completions`;
+        const resp = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${aiSettings.apiKey.trim()}`,
+          },
+          body: JSON.stringify({
+            model: aiSettings.model || "gpt-4o-mini",
+            temperature: 0.25,
+            messages: [
+              {
+                role: "system",
+                content: `Geef een scherpe samenvatting in het ${
+                  isNl ? "Nederlands" : "Engels"
+                } zonder emoji's. Antwoord UITSLUITEND als geldig JSON met exact de 4 keys: "strengths", "risks", "valuation", "conclusion" (elk 1-2 krachtige zinnen met concrete cijfers).`,
+              },
+              { role: "user", content: promptData },
+            ],
+          }),
+        });
+        if (resp.ok) {
+          const j = await resp.json();
+          const raw = (j?.choices?.[0]?.message?.content ?? "")
+            .replace(/^```json\s*/i, "")
+            .replace(/```$/i, "")
+            .trim();
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed.strengths && parsed.conclusion) {
+              setAiBrief({
+                strengths: String(parsed.strengths),
+                risks: String(parsed.risks || "—"),
+                valuation: String(parsed.valuation || "—"),
+                conclusion: String(parsed.conclusion),
+              });
+              return;
+            }
+          } catch {
+            // fall through to local synthesis
+          }
+        }
+      }
+
+      const tech = analyzeChartLocally(symbol, "1d", dailyCandles.length > 5 ? dailyCandles : candles);
+      setAiBrief({
+        strengths:
+          revGrowth !== null && revGrowth > 0
+            ? isNl
+              ? `Omzetgroei van +${revGrowth.toFixed(1)}% op jaarbasis met een winstmarge van ${latestYear?.profit_margin?.toFixed(1) ?? "—"}%. ${
+                  upsidePct !== null && upsidePct > 0
+                    ? `Analisten zien +${upsidePct.toFixed(1)}% koerspotentieel (${insights?.analyst_count ?? 0} analisten).`
+                    : ""
+                }`
+              : `Annual revenue growth of +${revGrowth.toFixed(1)}% with a ${latestYear?.profit_margin?.toFixed(1) ?? "—"}% profit margin.`
+            : isNl
+            ? `Technisch beeld is ${tech.bias} (score ${tech.score}) met een winstmarge van ${latestYear?.profit_margin?.toFixed(1) ?? "—"}%.`
+            : `Technical bias is ${tech.bias} (score ${tech.score}) with ${latestYear?.profit_margin?.toFixed(1) ?? "—"}% profit margin.`,
+        risks:
+          insights?.trailing_pe && insights.trailing_pe > 35
+            ? isNl
+              ? `Hoge waardering (K/W ${insights.trailing_pe.toFixed(1)}x) maakt het aandeel gevoelig voor tegenvallende cijfers.`
+              : `Elevated valuation (P/E ${insights.trailing_pe.toFixed(1)}x) increases sensitivity to earnings misses.`
+            : isNl
+            ? `Let op volatiliteit rond kwartaalcijfers${insights?.next_earnings_date ? ` (${insights.next_earnings_date})` : ""} en eventuele insider-verkopen.`
+            : `Watch volatility around earnings${insights?.next_earnings_date ? ` (${insights.next_earnings_date})` : ""} and insider activity.`,
+        valuation: isNl
+          ? `Trailing K/W: ${insights?.trailing_pe?.toFixed(1) ?? "—"}x · Forward K/W: ${insights?.forward_pe?.toFixed(1) ?? "—"}x · Dividend: ${insights?.dividend_yield?.toFixed(2) ?? "0.00"}%.`
+          : `Trailing P/E: ${insights?.trailing_pe?.toFixed(1) ?? "—"}x · Forward P/E: ${insights?.forward_pe?.toFixed(1) ?? "—"}x · Dividend: ${insights?.dividend_yield?.toFixed(2) ?? "0.00"}%.`,
+        conclusion: isNl
+          ? `${displayName} noteert op ${displayPrice.toFixed(2)} ${overview?.currency || "USD"} met technisch momentum ${tech.bias} en analistenconsensus '${(insights?.recommendation_key || "neutraal").toUpperCase()}'.`
+          : `${displayName} trades at ${displayPrice.toFixed(2)} ${overview?.currency || "USD"} with ${tech.bias} technical momentum and '${(insights?.recommendation_key || "neutral").toUpperCase()}' analyst consensus.`,
+      });
+    } finally {
+      setAiBriefBusy(false);
+    }
+  };
 
   const [editMode, setEditMode] = useState(false);
   const [sectionOrder, setSectionOrder] =
@@ -416,6 +555,22 @@ export const CompanyDashboardPage: React.FC = () => {
 
         <div className="flex items-center gap-2.5 shrink-0">
           <button
+            type="button"
+            onClick={runCompanyAiSummary}
+            disabled={aiBriefBusy}
+            className="px-4 py-2 rounded-full bg-[var(--oc-elevated)] hover:border-[var(--oc-accent)] border border-[var(--oc-border)] text-xs font-semibold flex items-center gap-1.5 transition active:scale-[0.98]"
+          >
+            <Bot className="w-3.5 h-3.5 text-[var(--oc-accent)]" />
+            <span>
+              {aiBriefBusy
+                ? "..."
+                : language === "nl"
+                ? "AI Bedrijfsanalyse"
+                : "AI Brief"}
+            </span>
+          </button>
+
+          <button
             onClick={() => {
               addWatchlistSymbol(symbol, displayName);
               setAddedWatch(true);
@@ -425,6 +580,22 @@ export const CompanyDashboardPage: React.FC = () => {
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{addedWatch ? t.saved : t.addToWatchlist}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={runCompanyAiSummary}
+            disabled={aiBriefBusy}
+            className="px-4 py-2 rounded-full bg-[var(--oc-elevated)] hover:border-[var(--oc-accent)] border border-[var(--oc-border)] text-xs font-semibold flex items-center gap-1.5 transition active:scale-[0.98]"
+          >
+            <Bot className="w-3.5 h-3.5 text-[var(--oc-accent)]" />
+            <span>
+              {aiBriefBusy
+                ? "..."
+                : language === "nl"
+                ? "AI Bedrijfsanalyse"
+                : "AI Brief"}
+            </span>
           </button>
 
           <button
@@ -473,6 +644,22 @@ export const CompanyDashboardPage: React.FC = () => {
                 <span>{language === "nl" ? "Indeling" : "Edit"}</span>
               </>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={runCompanyAiSummary}
+            disabled={aiBriefBusy}
+            className="px-4 py-2 rounded-full bg-[var(--oc-elevated)] hover:border-[var(--oc-accent)] border border-[var(--oc-border)] text-xs font-semibold flex items-center gap-1.5 transition active:scale-[0.98]"
+          >
+            <Bot className="w-3.5 h-3.5 text-[var(--oc-accent)]" />
+            <span>
+              {aiBriefBusy
+                ? "..."
+                : language === "nl"
+                ? "AI Bedrijfsanalyse"
+                : "AI Brief"}
+            </span>
           </button>
 
           <button
@@ -561,7 +748,7 @@ export const CompanyDashboardPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* Earnings & Ex-Dividend Countdown Pills */}
+                {/* CEO, HQ, Earnings & Ex-Dividend Pills */}
                 {(() => {
                   const earnCd = formatCountdown(
                     insights?.next_earnings_date,
@@ -573,10 +760,59 @@ export const CompanyDashboardPage: React.FC = () => {
                   );
                   const showEarn = earnCd && earnCd.days >= 0 && earnCd.days <= 365;
                   const showDiv = divCd && divCd.days >= 0 && divCd.days <= 365;
-                  if (!showEarn && !showDiv) return null;
+                  const showCeo = Boolean(overview?.ceo);
+                  const showHq = Boolean(overview?.hq_location);
+                  if (!showEarn && !showDiv && !showCeo && !showHq) return null;
                   const isNl = language === "nl";
                   return (
                     <div className="flex items-center gap-2 flex-wrap pt-1">
+                      {showCeo && overview?.ceo && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const url =
+                              ceoInfo?.url ||
+                              (await fetchCeoInfo(overview.ceo!).then((r) => r.url));
+                            if (url) {
+                              openArticleReader({
+                                title: `${overview.ceo} — Wikipedia`,
+                                link: url,
+                                source: "Wikipedia",
+                              });
+                            }
+                          }}
+                          title={
+                            isNl
+                              ? `Bekijk ${overview.ceo} op Wikipedia`
+                              : `View ${overview.ceo} on Wikipedia`
+                          }
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--oc-elevated)] hover:border-[var(--oc-accent)] border border-[var(--oc-border)] text-[11px] text-[var(--oc-text)] transition cursor-pointer"
+                        >
+                          <User className="w-3 h-3 text-[var(--oc-accent)]" />
+                          <span>
+                            <span className="text-[var(--oc-muted)]">CEO:</span>{" "}
+                            <span className="font-medium">{overview.ceo}</span>
+                            {ceoInfo?.origin && (
+                              <span className="text-[var(--oc-muted)]">
+                                {" "}
+                                • {ceoInfo.origin}
+                              </span>
+                            )}
+                          </span>
+                          <ExternalLink className="w-2.5 h-2.5 text-[var(--oc-muted)]" />
+                        </button>
+                      )}
+                      {showHq && overview?.hq_location && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)] text-[11px] text-[var(--oc-muted)]">
+                          <MapPin className="w-3 h-3 text-[var(--oc-accent)]" />
+                          <span>
+                            {isNl ? "Hoofdzetel:" : "HQ:"}{" "}
+                            <span className="text-[var(--oc-text)] font-medium">
+                              {overview.hq_location}
+                            </span>
+                          </span>
+                        </span>
+                      )}
                       {showEarn && earnCd && (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)] text-[11px] text-[var(--oc-muted)]">
                           <Calendar className="w-3 h-3 text-[var(--oc-accent)]" />
@@ -611,71 +847,163 @@ export const CompanyDashboardPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Centered Stretched Today Live Pill */}
-            {overview && (
-              <div
-                className={`lg:mx-auto px-6 py-3 rounded-2xl border flex items-center justify-between gap-6 min-w-[240px] shrink-0 ${
-                  isUp
-                    ? "bg-[#089981]/10 border-[#089981]/30"
-                    : "bg-[#f23645]/10 border-[#f23645]/30"
-                }`}
-              >
-                <div className="space-y-0.5">
-                  <div className="text-[11px] font-medium text-[var(--oc-muted)] flex items-center gap-1.5">
-                    <span
-                      className={`w-2 h-2 rounded-full animate-pulse ${
-                        isUp ? "bg-[#089981]" : "bg-[#f23645]"
-                      }`}
-                    />
-                    <span>{language === "nl" ? "Vandaag" : "Today"}</span>
-                  </div>
-                  {overview.previous_close > 0 && (
-                    <div className="text-xs font-mono text-[var(--oc-muted)]">
-                      {displayDelta >= 0 ? "+" : ""}
-                      {displayDelta.toFixed(2)} {overview.currency}
-                    </div>
-                  )}
-                </div>
-                <div
-                  className={`text-xl font-mono font-bold tracking-tight ${
-                    isUp ? "text-[#089981]" : "text-[#f23645]"
-                  }`}
-                >
-                  {isUp ? "+" : ""}
-                  {displayPct.toFixed(2)}%
-                </div>
-              </div>
-            )}
-
-            {/* Performance Pills (1W, 1M, 3M, 1Y) */}
-            {perfPeriods.filter((p) => !p.isLive).length > 0 && (
-              <div className="flex items-center gap-2 flex-wrap shrink-0">
-                {perfPeriods
-                  .filter((p) => !p.isLive)
-                  .map((p) => {
-                    const pos = p.val >= 0;
-                    return (
-                      <div
-                        key={p.label}
-                        className="px-3.5 py-2 rounded-2xl bg-[var(--oc-bg)] border border-[var(--oc-border)] text-center min-w-[74px]"
-                      >
-                        <div className="text-[10px] text-[var(--oc-muted)] font-mono">
-                          {p.label}
-                        </div>
-                        <div
-                          className={`text-xs font-mono font-semibold mt-0.5 ${
-                            pos ? "text-[#089981]" : "text-[#f23645]"
+            {/* Unified Live Performance Strip (Today + Sparkline + 1W/1M/3M/1Y) */}
+            {(overview || perfPeriods.filter((p) => !p.isLive).length > 0) && (
+              <div className="rounded-2xl bg-[var(--oc-elevated)] border border-[var(--oc-border)] overflow-hidden flex flex-col sm:flex-row items-stretch shrink-0">
+                {overview && (
+                  <div
+                    className="px-5 py-3 flex items-center gap-4 min-w-[245px]"
+                    style={{
+                      backgroundImage: isUp
+                        ? "linear-gradient(135deg, rgba(8, 153, 129, 0.14), transparent 75%)"
+                        : "linear-gradient(135deg, rgba(242, 54, 69, 0.14), transparent 75%)",
+                    }}
+                  >
+                    <div className="space-y-0.5">
+                      <div className="text-[11px] font-medium text-[var(--oc-muted)] flex items-center gap-1.5">
+                        <span
+                          className={`w-2 h-2 rounded-full animate-pulse ${
+                            isUp ? "bg-[#089981]" : "bg-[#f23645]"
                           }`}
-                        >
-                          {pos ? "+" : ""}
-                          {p.val.toFixed(1)}%
-                        </div>
+                        />
+                        <span>{language === "nl" ? "Vandaag" : "Today"}</span>
                       </div>
-                    );
-                  })}
+                      <div
+                        className={`text-xl font-mono font-bold tracking-tight leading-none ${
+                          isUp ? "text-[#089981]" : "text-[#f23645]"
+                        }`}
+                      >
+                        {isUp ? "+" : ""}
+                        {displayPct.toFixed(2)}%
+                      </div>
+                      {overview.previous_close > 0 && (
+                        <div className="text-[11px] font-mono text-[var(--oc-muted)]">
+                          {displayDelta >= 0 ? "+" : ""}
+                          {displayDelta.toFixed(2)} {overview.currency}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="ml-auto shrink-0">
+                      <MiniSparkline
+                        data={candles.slice(-24).map((c) => c.close)}
+                        positive={isUp}
+                        width={68}
+                        height={28}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {perfPeriods.filter((p) => !p.isLive).length > 0 && (
+                  <div
+                    className={`flex items-center divide-x divide-[var(--oc-border)] ${
+                      overview ? "border-t sm:border-t-0 sm:border-l border-[var(--oc-border)]" : ""
+                    }`}
+                  >
+                    {perfPeriods
+                      .filter((p) => !p.isLive)
+                      .map((p) => {
+                        const pos = p.val >= 0;
+                        return (
+                          <div
+                            key={p.label}
+                            className="px-3.5 py-3 text-center min-w-[66px] flex flex-col justify-center"
+                          >
+                            <div className="text-[10px] text-[var(--oc-muted)] font-mono">
+                              {p.label}
+                            </div>
+                            <div
+                              className={`text-xs font-mono font-semibold mt-0.5 ${
+                                pos ? "text-[#089981]" : "text-[#f23645]"
+                              }`}
+                            >
+                              {pos ? "+" : ""}
+                              {p.val.toFixed(1)}%
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
               </div>
             )}
           </section>
+
+          {/* Optional AI 4-Point Company Brief */}
+          {aiBriefOpen && (
+            <section className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-accent)]/40 p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--oc-text)]">
+                  <Bot className="w-4 h-4 text-[var(--oc-accent)]" />
+                  <span>
+                    {language === "nl"
+                      ? `AI Bedrijfsanalyse — ${displayName}`
+                      : `AI Company Brief — ${displayName}`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAiBriefOpen(false)}
+                  className="p-1.5 rounded-full hover:bg-[var(--oc-elevated)] text-[var(--oc-muted)] hover:text-[var(--oc-text)] transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {aiBriefBusy || !aiBrief ? (
+                <div className="flex items-center gap-2.5 text-xs text-[var(--oc-muted)] py-3">
+                  <span className="w-3.5 h-3.5 rounded-full border-[1.5px] border-[var(--oc-muted)]/40 border-t-[var(--oc-text)] animate-spin" />
+                  <span>
+                    {language === "nl"
+                      ? "Alle live cijfers, analisten & nieuws samenvatten..."
+                      : "Synthesizing live financials, analysts & news..."}
+                  </span>
+                </div>
+              ) : (
+                <div className="grid sm:grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-2xl bg-[var(--oc-elevated)] border border-[var(--oc-border)] p-4 space-y-1">
+                    <div className="font-semibold text-[#089981] flex items-center gap-1.5">
+                      <TrendingUp className="w-3.5 h-3.5" />
+                      <span>
+                        {language === "nl" ? "Sterke punten" : "Strengths"}
+                      </span>
+                    </div>
+                    <p className="text-[var(--oc-text)]/90 leading-relaxed">
+                      {aiBrief.strengths}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-[var(--oc-elevated)] border border-[var(--oc-border)] p-4 space-y-1">
+                    <div className="font-semibold text-[#f23645] flex items-center gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      <span>{language === "nl" ? "Risico's" : "Risks"}</span>
+                    </div>
+                    <p className="text-[var(--oc-text)]/90 leading-relaxed">
+                      {aiBrief.risks}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-[var(--oc-elevated)] border border-[var(--oc-border)] p-4 space-y-1">
+                    <div className="font-semibold text-[var(--oc-accent)] flex items-center gap-1.5">
+                      <Coins className="w-3.5 h-3.5" />
+                      <span>{language === "nl" ? "Waardering" : "Valuation"}</span>
+                    </div>
+                    <p className="text-[var(--oc-text)]/90 leading-relaxed">
+                      {aiBrief.valuation}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-[var(--oc-elevated)] border border-[var(--oc-border)] p-4 space-y-1">
+                    <div className="font-semibold text-[var(--oc-text)] flex items-center gap-1.5">
+                      <Check className="w-3.5 h-3.5 text-[#089981]" />
+                      <span>{language === "nl" ? "Conclusie" : "Conclusion"}</span>
+                    </div>
+                    <p className="text-[var(--oc-text)]/90 leading-relaxed">
+                      {aiBrief.conclusion}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Optional Inline Alert Bar */}
           {showAlertInput && (

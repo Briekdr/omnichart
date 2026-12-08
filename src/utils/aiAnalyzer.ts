@@ -297,7 +297,7 @@ export async function askExternalAI(
 ): Promise<string> {
   const analysis = analyzeChartLocally(symbol, timeframe, candles);
   const last = candles[candles.length - 1];
-  const systemContext = `Je bent OmniChart AI, een professionele kwantitatieve & technische marktanalist. Antwoord in het Nederlands, beknopt en feitelijk.
+  const systemContext = `Je bent OmniChart AI, een professionele kwantitatieve & technische marktanalist. Antwoord ALTIJD in exact dezelfde taal waarin de gebruiker zijn vraag stelt, tenzij de gebruiker expliciet om een andere taal vraagt. Gebruik NOOIT emoji's. Antwoord beknopt en feitelijk.
 Actieve grafiek: ${symbol} (${timeframe})
 Huidige koers: ${last?.close ?? "onbekend"}
 Lokale indicatoren: RSI14=${analysis.metrics.rsi14?.toFixed(2) ?? "n/a"}, EMA20=${analysis.metrics.ema20?.toFixed(2) ?? "n/a"}, EMA50=${analysis.metrics.ema50?.toFixed(2) ?? "n/a"}, MACD_Hist=${analysis.metrics.macdHist?.toFixed(4) ?? "n/a"}

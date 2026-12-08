@@ -1,12 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Activity,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   Briefcase,
-  Check,
-  Database,
   MessageSquare,
   Pencil,
   Plus,
@@ -243,6 +240,7 @@ export const OmniAIPage: React.FC = () => {
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const [thinkingStep, setThinkingStep] = useState(0);
+  const [justSent, setJustSent] = useState(false);
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [includePortfolio, setIncludePortfolio] = useState(true);
@@ -387,6 +385,8 @@ export const OmniAIPage: React.FC = () => {
     }
 
     if (!rawText) setInput("");
+    setJustSent(true);
+    window.setTimeout(() => setJustSent(false), 380);
     setThinking(true);
 
     try {
@@ -449,9 +449,7 @@ export const OmniAIPage: React.FC = () => {
       // If user configured an external LLM API key in Settings, feed ALL live OmniChart data into it!
       if (aiSettings.provider !== "local" && aiSettings.apiKey.trim()) {
         const contextLines: string[] = [
-          `Je bent Omni AI, de persoonlijke financiële analist van OmniChart. Antwoord in het ${
-            isNl ? "Nederlands" : "Engels"
-          }, helder gestructureerd met bulletpoints en concrete cijfers.`,
+          "Je bent Omni AI, de persoonlijke financiële analist van OmniChart. Antwoord ALTIJD in exact dezelfde taal waarin de gebruiker zijn vraag schrijft (Nederlands als de vraag Nederlands is, Engels als de vraag Engels is, etc.), tenzij de gebruiker expliciet vraagt om in een andere taal te antwoorden. Gebruik NOOIT emoji's in je antwoorden. Geef helder gestructureerde antwoorden met concrete cijfers.",
         ];
 
         for (const b of tickerBundles) {
@@ -1069,7 +1067,9 @@ export const OmniAIPage: React.FC = () => {
                   <div
                     key={msg.id}
                     className={`flex gap-3.5 ${
-                      msg.role === "user" ? "justify-end" : "justify-start"
+                      msg.role === "user"
+                        ? "justify-end chat-msg-user"
+                        : "justify-start chat-msg-ai"
                     }`}
                   >
                     {msg.role === "assistant" && (
@@ -1163,79 +1163,25 @@ export const OmniAIPage: React.FC = () => {
                 ))}
 
                 {thinking && (
-                  <div className="flex gap-3.5 items-start">
-                    <div className="mt-1 rounded-2xl ring-2 ring-[var(--oc-accent)]/50 shadow-[0_0_24px_rgba(41,98,255,0.35)] animate-pulse">
-                      <OmniChartLogo size={32} />
+                  <div className="flex gap-3.5 items-center chat-msg-ai">
+                    <div className="shrink-0">
+                      <OmniChartLogo size={30} />
                     </div>
-                    <div className="w-full max-w-md px-5 py-4 rounded-3xl rounded-tl-lg bg-[var(--oc-surface)] border border-[var(--oc-accent)]/35 shadow-xl space-y-3">
-                      <div className="flex items-center justify-between text-xs font-semibold">
-                        <span className="flex items-center gap-2 text-[var(--oc-text)]">
-                          <Sparkles className="w-3.5 h-3.5 text-[var(--oc-accent)] animate-spin" />
-                          <span>
-                            {isNl ? "Omni AI denkt na..." : "Omni AI is thinking..."}
-                          </span>
-                        </span>
-                        <span className="font-mono text-[10px] text-[var(--oc-accent)]">
-                          {thinkingStep}/3
-                        </span>
-                      </div>
-
-                      <div className="h-1 w-full rounded-full bg-[var(--oc-elevated)] overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-[var(--oc-accent)] via-[#38bdf8] to-[#089981] transition-all duration-500"
-                          style={{ width: `${(thinkingStep / 3) * 100}%` }}
-                        />
-                      </div>
-
-                      <div className="space-y-1.5 text-[11px]">
-                        {[
-                          {
-                            step: 1,
-                            icon: <Database className="w-3 h-3" />,
-                            label: isNl
-                              ? "Live koersen, portfolio & cijfers ophalen"
-                              : "Fetching live quotes, portfolio & financials",
-                          },
-                          {
-                            step: 2,
-                            icon: <Activity className="w-3 h-3" />,
-                            label: isNl
-                              ? "RSI, trends & waardering doorrekenen"
-                              : "Computing RSI, trends & valuation",
-                          },
-                          {
-                            step: 3,
-                            icon: <Sparkles className="w-3 h-3" />,
-                            label: isNl
-                              ? "Analyse opbouwen"
-                              : "Synthesizing response",
-                          },
-                        ].map((s) => {
-                          const done = thinkingStep > s.step;
-                          const active = thinkingStep === s.step;
-                          return (
-                            <div
-                              key={s.step}
-                              className={`flex items-center gap-2 transition-opacity duration-200 ${
-                                done
-                                  ? "text-[#089981]"
-                                  : active
-                                  ? "text-[var(--oc-text)]"
-                                  : "text-[var(--oc-muted)] opacity-45"
-                              }`}
-                            >
-                              {done ? (
-                                <Check className="w-3 h-3 shrink-0" />
-                              ) : (
-                                <span className={active ? "animate-pulse" : ""}>
-                                  {s.icon}
-                                </span>
-                              )}
-                              <span>{s.label}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
+                    <div className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[var(--oc-surface)] border border-[var(--oc-border)] text-xs text-[var(--oc-muted)]">
+                      <span className="w-3.5 h-3.5 rounded-full border-[1.5px] border-[var(--oc-muted)]/40 border-t-[var(--oc-text)] animate-spin shrink-0" />
+                      <span className="text-[var(--oc-text)]/90">
+                        {thinkingStep <= 1
+                          ? isNl
+                            ? "Marktdata & portfolio ophalen..."
+                            : "Fetching market data..."
+                          : thinkingStep === 2
+                          ? isNl
+                            ? "Indicatoren & waardering analyseren..."
+                            : "Analyzing indicators & valuation..."
+                          : isNl
+                          ? "Antwoord opstellen..."
+                          : "Writing response..."}
+                      </span>
                     </div>
                   </div>
                 )}
@@ -1252,7 +1198,11 @@ export const OmniAIPage: React.FC = () => {
               e.preventDefault();
               sendMessage();
             }}
-            className="max-w-3xl mx-auto rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] focus-within:border-[var(--oc-accent)] shadow-[0_16px_48px_rgba(0,0,0,0.45)] p-3 flex items-end gap-3 transition"
+            className={`max-w-3xl mx-auto rounded-3xl bg-[var(--oc-surface)] border p-3 flex items-end gap-3 transition-all duration-300 ${
+              justSent
+                ? "border-[var(--oc-accent)] shadow-[0_0_0_3px_rgba(41,98,255,0.18),0_16px_48px_rgba(0,0,0,0.45)] scale-[0.995]"
+                : "border-[var(--oc-border)] focus-within:border-[var(--oc-accent)] shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
+            }`}
           >
             <textarea
               ref={textareaRef}
@@ -1275,9 +1225,13 @@ export const OmniAIPage: React.FC = () => {
             <button
               type="submit"
               disabled={!input.trim() || thinking}
-              className="w-10 h-10 rounded-full bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] disabled:opacity-35 hover:opacity-90 flex items-center justify-center shrink-0 transition active:scale-95"
+              className="w-10 h-10 rounded-full bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] disabled:opacity-35 hover:opacity-90 flex items-center justify-center shrink-0 transition-all duration-200 active:scale-90 overflow-hidden"
             >
-              <ArrowUp className="w-4 h-4" />
+              <ArrowUp
+                className={`w-4 h-4 transition-transform duration-300 ${
+                  justSent ? "-translate-y-1.5 scale-90" : "translate-y-0"
+                }`}
+              />
             </button>
           </form>
         </div>

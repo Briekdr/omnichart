@@ -203,13 +203,27 @@ export const CompanyValuationSection: React.FC<{
         {/* Target Range Visual Bar */}
         {hasTargets && (
           <div className="p-4 rounded-2xl bg-[var(--oc-bg)] border border-[var(--oc-border)] space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <div>
-                <span className="text-[var(--oc-muted)]">
-                  {isNl ? "Gemiddeld koersdoel:" : "Mean target:"}{" "}
-                </span>
-                <span className="font-mono font-bold text-[var(--oc-text)]">
-                  {insights.target_mean?.toFixed(2)} {insights.currency}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                {currentPrice > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--oc-elevated)] border border-[var(--oc-border)]">
+                    <span className="w-2.5 h-2.5 rounded-full bg-white border-2 border-[#089981] shrink-0" />
+                    <span className="text-[var(--oc-muted)]">
+                      {isNl ? "Nu:" : "Now:"}
+                    </span>
+                    <span className="font-mono font-bold text-[var(--oc-text)]">
+                      {currentPrice.toFixed(2)} {insights.currency}
+                    </span>
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--oc-elevated)] border border-[var(--oc-border)]">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[var(--oc-accent)] shrink-0" />
+                  <span className="text-[var(--oc-muted)]">
+                    {isNl ? "Gem. doel:" : "Mean target:"}
+                  </span>
+                  <span className="font-mono font-bold text-[var(--oc-text)]">
+                    {insights.target_mean?.toFixed(2)} {insights.currency}
+                  </span>
                 </span>
               </div>
               {upsidePct !== null && (
@@ -231,15 +245,15 @@ export const CompanyValuationSection: React.FC<{
                 <div
                   style={{ left: `${meanPct}%` }}
                   className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-[var(--oc-accent)] border-2 border-[var(--oc-bg)]"
-                  title={`${isNl ? "Gemiddeld" : "Mean"}: ${insights.target_mean?.toFixed(2)}`}
+                  title={`${isNl ? "Gemiddeld doel" : "Mean target"}: ${insights.target_mean?.toFixed(2)}`}
                 />
               )}
               {/* Current Price Pin */}
               {curPct !== null && (
                 <div
                   style={{ left: `${curPct}%` }}
-                  className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-white border-2 border-[#089981] shadow"
-                  title={`${isNl ? "Huidige koers" : "Current"}: ${currentPrice.toFixed(2)}`}
+                  className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-white border-2 border-[#089981] shadow"
+                  title={`${isNl ? "Nu" : "Now"}: ${currentPrice.toFixed(2)}`}
                 />
               )}
             </div>
@@ -248,11 +262,6 @@ export const CompanyValuationSection: React.FC<{
               <span>
                 {isNl ? "Laag" : "Low"}: {insights.target_low?.toFixed(2)}
               </span>
-              {currentPrice > 0 && (
-                <span className="text-[var(--oc-text)]">
-                  ● {isNl ? "Nu" : "Now"}: {currentPrice.toFixed(2)}
-                </span>
-              )}
               <span>
                 {isNl ? "Hoog" : "High"}: {insights.target_high?.toFixed(2)}
               </span>

@@ -288,6 +288,8 @@ export interface CompanyOverview {
   logo_url: string;
   website: string;
   description: string;
+  ceo?: string;
+  hq_location?: string;
   price: number;
   previous_close: number;
   change_percent: number;
@@ -593,4 +595,124 @@ export async function fetchSectorHeatmap(
   } catch {
     return [];
   }
+}
+
+export interface CeoInfo {
+  url: string;
+  origin: string;
+}
+
+export async function fetchCeoInfo(name: string): Promise<CeoInfo> {
+  const clean = name.trim();
+  if (!clean) return { url: "", origin: "" };
+  if (!isTauriEnv()) {
+    return {
+      url: `https://en.wikipedia.org/wiki/${encodeURIComponent(clean.replace(/\s+/g, "_"))}`,
+      origin: "",
+    };
+  }
+  try {
+    return await invoke<CeoInfo>("fetch_ceo_info", { name: clean });
+  } catch {
+    return {
+      url: `https://en.wikipedia.org/wiki/${encodeURIComponent(clean.replace(/\s+/g, "_"))}`,
+      origin: "",
+    };
+  }
+}
+
+export interface PersonalCalendarEvent {
+  symbol: string;
+  name: string;
+  kind: "earnings" | "dividend";
+  dateStr: string;
+  shortDate: string;
+  daysAway: number;
+}
+
+const insightsCalendarCache = new Map<string, { ts: number; data: CompanyInsights | null }>();
+
+export async function fetchPersonalCalendarEvents(
+  items: Array<{ symbol: string; name?: string }>,
+  lang: string
+): Promise<PersonalCalendarEvent[]> {
+  const seen = new Set<string>();
+  const uniqueEquities: Array<{ symbol: string; name: string }> = [];
+  for (const it of items) {
+    const u = it.symbol.trim().toUpperCase();
+    if (
+      !u ||
+      seen.has(u) ||
+      u.endsWith("USDT") ||
+      u.endsWith("USDC") ||
+      u.endsWith("BUSD") ||
+      u.includes("=X") ||
+      u.includes("=F") ||
+      u.startsWith("^")
+    ) {
+      continue;
+    }
+    seen.add(u);
+    uniqueEquities.push({ symbol: u, name: it.name || u });
+  }
+
+  if (uniqueEquities.length === 0) return [];
+
+  const nowMs = Date.now();
+  const insightsList = await Promise.all(
+    uniqueEquities.slice(0, 20).map(async (eq) => {
+      const cached = insightsCalendarCache.get(eq.symbol);
+      if (cached && nowMs - cached.ts < 600_000) {
+        return { ...eq, insights: cached.data };
+      }
+      const ins = await fetchCompanyInsights(eq.symbol).catch(() => null);
+      insightsCalendarCache.set(eq.symbol, { ts: nowMs, data: ins });
+      return { ...eq, insights: ins };
+    })
+  );
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const events: PersonalCalendarEvent[] = [];
+
+  const parseDate = (raw?: string | null) => {
+    if (!raw) return null;
+    const d = new Date(raw);
+    if (isNaN(d.getTime())) return null;
+    d.setHours(0, 0, 0, 0);
+    const daysAway = Math.round((d.getTime() - today.getTime()) / 86_400_000);
+    if (daysAway < 0 || daysAway > 180) return null;
+    const shortDate = d.toLocaleDateString(lang === "nl" ? "nl-NL" : "en-US", {
+      day: "numeric",
+      month: "short",
+    });
+    return { daysAway, shortDate };
+  };
+
+  for (const row of insightsList) {
+    const earn = parseDate(row.insights?.next_earnings_date);
+    if (earn) {
+      events.push({
+        symbol: row.symbol,
+        name: row.name,
+        kind: "earnings",
+        dateStr: row.insights!.next_earnings_date!,
+        shortDate: earn.shortDate,
+        daysAway: earn.daysAway,
+      });
+    }
+    const div = parseDate(row.insights?.ex_dividend_date);
+    if (div) {
+      events.push({
+        symbol: row.symbol,
+        name: row.name,
+        kind: "dividend",
+        dateStr: row.insights!.ex_dividend_date!,
+        shortDate: div.shortDate,
+        daysAway: div.daysAway,
+      });
+    }
+  }
+
+  return events.sort((a, b) => a.daysAway - b.daysAway);
 }
