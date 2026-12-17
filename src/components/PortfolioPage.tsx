@@ -3,17 +3,25 @@ import {
   ArrowLeft,
   ArrowUpRight,
   BarChart3,
+  Bot,
   Briefcase,
   Coins,
   History,
+  LineChart,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pause,
+  Pencil,
   PieChart,
+  Play,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Trash2,
-  TrendingDown,
   TrendingUp,
   Wallet,
+  Check,
 } from "lucide-react";
 import {
   ColorType,
@@ -22,6 +30,25 @@ import {
   createChart,
 } from "lightweight-charts";
 import { useTerminalStore } from "../store/useTerminalStore";
+import { getBotProfile, runOmniBotCycle } from "../services/omniBotEngine";
+import { runDaytradeBotCycle } from "../services/daytradeBotEngine";
+import { runNasdaqFundedBotCycle } from "../services/nasdaqFundedBotEngine";
+import { AnimatedTickerNumber } from "./AnimatedTickerNumber";
+import { Candle } from "../types/market";
+import {
+  computeOmniScore,
+  getBenchmarkForSymbol,
+  getOmniScoreColor,
+  OmniScoreResult,
+} from "../utils/omniScore";
+import {
+  convertCurrency,
+  convertToEur,
+  DEFAULT_FX_RATES,
+  FX_PAIRS,
+  FxRates,
+  inferAssetCurrency,
+} from "../utils/fx";
 import { translateSector, TRANSLATIONS } from "../utils/i18n";
 import { getTheme } from "../utils/themes";
 import {
@@ -203,28 +230,161 @@ export const PortfolioPage: React.FC = () => {
     paperCashEur,
     paperHoldings,
     paperHistory,
+    botEnabled,
+    botRiskMode,
+    botScanning,
+    botLastScanAt,
+    botCashEur,
+    botHoldings,
+    botHistory,
+    botLogs,
+    dayBotEnabled,
+    dayBotScanning,
+    dayBotLastScanAt,
+    dayBotCashEur,
+    dayBotHoldings,
+    dayBotHistory,
+    dayBotLogs,
+    nqBotEnabled,
+    nqBotScanning,
+    nqBotLastScanAt,
+    nqBotCashEur,
+    nqBotDailyStartEur,
+    nqBotStatus,
+    nqBotAnalysis,
+    nqBotHoldings,
+    nqBotHistory,
+    nqBotLogs,
     closePortfolio,
     addPortfolioHolding,
     removePortfolioHolding,
     executePaperTrade,
     resetPaperAccount,
+    setBotEnabled,
+    setBotRiskMode,
+    executeBotSell,
+    appendBotLog,
+    resetBotAccount,
+    setDayBotEnabled,
+    executeDayBotSell,
+    appendDayBotLog,
+    resetDayBotAccount,
+    setNqBotEnabled,
+    executeNqBotSell,
+    appendNqBotLog,
+    resetNqBotAccount,
     setActiveSymbol,
     setActiveView,
+    openCompanyDashboard,
   } = useTerminalStore();
 
-  const [accountMode, setAccountMode] = useState<"real" | "paper">(() => {
+  const [accountMode, setAccountMode] = useState<"real" | "paper" | "bot">(() => {
     const saved = localStorage.getItem("omnichart_portfolio_mode");
-    return saved === "paper" ? "paper" : "real";
+    if (saved === "paper") return "paper";
+    if (saved === "bot") return "bot";
+    return "real";
   });
-  const switchAccountMode = (mode: "real" | "paper") => {
+  const [botType, setBotType] = useState<"swing" | "daytrade" | "nasdaq">(() => {
+    const saved = localStorage.getItem("omnichart_bot_view_type");
+    if (saved === "daytrade") return "daytrade";
+    if (saved === "nasdaq") return "nasdaq";
+    return "swing";
+  });
+  const switchBotType = (bt: "swing" | "daytrade" | "nasdaq") => {
+    setBotType(bt);
+    localStorage.setItem("omnichart_bot_view_type", bt);
+  };
+  const isDayBotView = accountMode === "bot" && botType === "daytrade";
+  const isNqBotView = accountMode === "bot" && botType === "nasdaq";
+  const curBotEnabled = isNqBotView
+    ? nqBotEnabled
+    : isDayBotView
+    ? dayBotEnabled
+    : botEnabled;
+  const curBotScanning = isNqBotView
+    ? nqBotScanning
+    : isDayBotView
+    ? dayBotScanning
+    : botScanning;
+  const curBotLastScanAt = isNqBotView
+    ? nqBotLastScanAt
+    : isDayBotView
+    ? dayBotLastScanAt
+    : botLastScanAt;
+  const curBotCashEur = isNqBotView
+    ? nqBotCashEur
+    : isDayBotView
+    ? dayBotCashEur
+    : botCashEur;
+  const curBotHoldings = isNqBotView
+    ? nqBotHoldings
+    : isDayBotView
+    ? dayBotHoldings
+    : botHoldings;
+  const curBotHistory = isNqBotView
+    ? nqBotHistory
+    : isDayBotView
+    ? dayBotHistory
+    : botHistory;
+  const curBotLogs = isNqBotView
+    ? nqBotLogs
+    : isDayBotView
+    ? dayBotLogs
+    : botLogs;
+
+  const switchAccountMode = (mode: "real" | "paper" | "bot") => {
     setAccountMode(mode);
     localStorage.setItem("omnichart_portfolio_mode", mode);
     setPaperError(null);
   };
-  const activeHoldings = accountMode === "paper" ? paperHoldings : portfolio;
+  const activeHoldings =
+    accountMode === "bot"
+      ? curBotHoldings
+      : accountMode === "paper"
+      ? paperHoldings
+      : portfolio;
+
+  const botStats = useMemo(() => {
+    const sells = curBotHistory.filter((t) => t.side === "SELL");
+    const wins = sells.filter((t) => (t.realizedPnlEur ?? 0) > 0).length;
+    const losses = sells.filter((t) => (t.realizedPnlEur ?? 0) <= 0).length;
+    const realizedEur = sells.reduce((s, t) => s + (t.realizedPnlEur ?? 0), 0);
+    const winRatePct = sells.length > 0 ? Math.round((wins / sells.length) * 100) : null;
+    return {
+      closedCount: sells.length,
+      wins,
+      losses,
+      realizedEur,
+      winRatePct,
+    };
+  }, [curBotHistory]);
 
   const [paperSide, setPaperSide] = useState<"BUY" | "SELL">("BUY");
   const [paperError, setPaperError] = useState<string | null>(null);
+  const [showPositionsDock, setShowPositionsDock] = useState(true);
+  const [holdingNotes, setHoldingNotes] = useState<Record<string, string>>(() => {
+    try {
+      const raw = localStorage.getItem("omnichart_holding_notes");
+      return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [editingNoteSym, setEditingNoteSym] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
+  const saveHoldingNote = (symbol: string, text: string) => {
+    const key = symbol.toUpperCase();
+    const trimmed = text.trim();
+    const next = { ...holdingNotes };
+    if (trimmed) {
+      next[key] = trimmed;
+    } else {
+      delete next[key];
+    }
+    setHoldingNotes(next);
+    localStorage.setItem("omnichart_holding_notes", JSON.stringify(next));
+    setEditingNoteSym(null);
+  };
   const [insightsBySym, setInsightsBySym] = useState<
     Record<string, CompanyInsights | null>
   >({});
@@ -247,6 +407,7 @@ export const PortfolioPage: React.FC = () => {
     {}
   );
   const [eurUsdRate, setEurUsdRate] = useState<number>(1.08);
+  const [fxRates, setFxRates] = useState<FxRates>(DEFAULT_FX_RATES);
   const [displayCurrency, setDisplayCurrency] = useState<"EUR" | "USD">(() => {
     const saved = localStorage.getItem("omnichart_portfolio_currency");
     return saved === "USD" ? "USD" : "EUR";
@@ -257,15 +418,12 @@ export const PortfolioPage: React.FC = () => {
   };
   const curSymbol = displayCurrency === "EUR" ? "€" : "$";
   const convertAmount = (amount: number, fromCur?: string): number => {
-    const src = (fromCur || "USD").toUpperCase();
-    if (src === displayCurrency) return amount;
-    if (src === "EUR" && displayCurrency === "USD") return amount * eurUsdRate;
-    if (src === "USD" && displayCurrency === "EUR") return amount / eurUsdRate;
-    return amount;
+    return convertCurrency(amount, fromCur || "USD", displayCurrency, fxRates);
   };
   const [sectorsMap, setSectorsMap] = useState<Record<string, string>>({});
-  const [candlesBySym, setCandlesBySym] = useState<
-    Record<string, Array<{ time: number; close: number }>>
+  const [candlesBySym, setCandlesBySym] = useState<Record<string, Candle[]>>({});
+  const [benchmarkCandles, setBenchmarkCandles] = useState<
+    Record<string, Candle[]>
   >({});
   const [perfPeriod, setPerfPeriod] = useState<"1W" | "1M" | "YTD" | "1Y" | "ALL">(
     "ALL"
@@ -277,6 +435,27 @@ export const PortfolioPage: React.FC = () => {
     return saved === "pie" ? "pie" : "bar";
   });
   const [hoveredSector, setHoveredSector] = useState<string | null>(null);
+  const [equityCurves, setEquityCurves] = useState<{
+    paper: Array<{ time: number; value: number }>;
+    bot: Array<{ time: number; value: number }>;
+    daybot: Array<{ time: number; value: number }>;
+    nqbot: Array<{ time: number; value: number }>;
+  }>(() => {
+    const loadCurve = (key: string) => {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? (JSON.parse(raw) as Array<{ time: number; value: number }>) : [];
+      } catch {
+        return [];
+      }
+    };
+    return {
+      paper: loadCurve("omnichart_paper_equity_curve"),
+      bot: loadCurve("omnichart_bot_equity_curve"),
+      daybot: loadCurve("omnichart_daybot_equity_curve"),
+      nqbot: loadCurve("omnichart_nqbot_equity_curve"),
+    };
+  });
 
   const switchAllocView = (mode: "bar" | "pie") => {
     setAllocView(mode);
@@ -311,7 +490,7 @@ export const PortfolioPage: React.FC = () => {
   useEffect(() => {
     let active = true;
     const syms = Array.from(
-      new Set([...activeHoldings.map((p) => p.symbol), "EURUSD=X"])
+      new Set([...activeHoldings.map((p) => p.symbol), ...FX_PAIRS])
     );
     const refresh = async () => {
       const quotes = await fetchWatchlistQuotes(syms).catch(() => []);
@@ -319,16 +498,41 @@ export const PortfolioPage: React.FC = () => {
       const map: Record<string, number> = {};
       const chgMap: Record<string, number> = {};
       const curMap: Record<string, string> = {};
+      const nextFx: FxRates = { ...fxRates };
+      let fxChanged = false;
       for (const q of quotes) {
         const u = q.symbol.toUpperCase();
         if (u === "EURUSD=X" && q.price > 0) {
           setEurUsdRate(q.price);
+          nextFx.USD = q.price;
+          fxChanged = true;
+          continue;
+        }
+        if (u === "EURGBP=X" && q.price > 0) {
+          nextFx.GBP = q.price;
+          fxChanged = true;
+          continue;
+        }
+        if (u === "EURCHF=X" && q.price > 0) {
+          nextFx.CHF = q.price;
+          fxChanged = true;
+          continue;
+        }
+        if (u === "EURDKK=X" && q.price > 0) {
+          nextFx.DKK = q.price;
+          fxChanged = true;
+          continue;
+        }
+        if (u === "EURSEK=X" && q.price > 0) {
+          nextFx.SEK = q.price;
+          fxChanged = true;
           continue;
         }
         map[u] = q.price;
         chgMap[u] = q.changePercent;
-        if (q.currency) curMap[u] = q.currency.toUpperCase();
+        if (q.currency) curMap[u] = q.currency;
       }
+      if (fxChanged) setFxRates(nextFx);
       setLivePrices((prev) => ({ ...prev, ...map }));
       setLiveChanges((prev) => ({ ...prev, ...chgMap }));
       setLiveCurrencies((prev) => ({ ...prev, ...curMap }));
@@ -408,19 +612,30 @@ export const PortfolioPage: React.FC = () => {
     const syms = Array.from(
       new Set(activeHoldings.map((p) => p.symbol.toUpperCase()))
     );
-    Promise.all(
-      syms.map((sym) =>
+    const benchSyms = Array.from(
+      new Set(syms.map((s) => getBenchmarkForSymbol(s).symbol))
+    );
+    Promise.all([
+      ...syms.map((sym) =>
         fetchCandles(sym, "1d")
-          .then((c) => ({ sym, candles: c }))
-          .catch(() => ({ sym, candles: [] }))
-      )
-    ).then((results) => {
+          .then((c) => ({ sym, candles: c, isBench: false }))
+          .catch(() => ({ sym, candles: [] as Candle[], isBench: false }))
+      ),
+      ...benchSyms.map((sym) =>
+        fetchCandles(sym, "1d")
+          .then((c) => ({ sym, candles: c, isBench: true }))
+          .catch(() => ({ sym, candles: [] as Candle[], isBench: true }))
+      ),
+    ]).then((results) => {
       if (!active) return;
-      const map: Record<string, Array<{ time: number; close: number }>> = {};
+      const map: Record<string, Candle[]> = {};
+      const bMap: Record<string, Candle[]> = {};
       for (const r of results) {
-        map[r.sym] = r.candles.map((c) => ({ time: c.time, close: c.close }));
+        if (r.isBench) bMap[r.sym] = r.candles;
+        else map[r.sym] = r.candles;
       }
       setCandlesBySym(map);
+      setBenchmarkCandles(bMap);
     });
     return () => {
       active = false;
@@ -428,7 +643,58 @@ export const PortfolioPage: React.FC = () => {
   }, [activeHoldings]);
 
   // Build currency-converted historical portfolio value curve
+  // For Real Portfolio: historical value of holdings.
+  // For Paper & Omni Bot: real equity curve since purchase / inception (starting at €10,000).
   const historySeries = useMemo(() => {
+    if (accountMode === "paper" || accountMode === "bot") {
+      const rawCurve =
+        accountMode === "bot"
+          ? isNqBotView
+            ? equityCurves.nqbot
+            : isDayBotView
+            ? equityCurves.daybot
+            : equityCurves.bot
+          : equityCurves.paper;
+      const startCap = isNqBotView ? 100000 : 10000;
+      const trades = accountMode === "bot" ? curBotHistory : paperHistory;
+      let holdingsEur = 0;
+      for (const h of activeHoldings) {
+        const u = h.symbol.toUpperCase();
+        const px = livePrices[u] ?? h.avgPrice;
+        const assetCur = inferAssetCurrency(
+          u,
+          (h as { currency?: string }).currency || liveCurrencies[u]
+        );
+        holdingsEur += convertToEur(h.quantity * px, assetCur, fxRates);
+      }
+      const curTotalEur =
+        (accountMode === "bot" ? curBotCashEur : paperCashEur) + holdingsEur;
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      let pts = [...rawCurve];
+      if (pts.length === 0) {
+        const earliestTs =
+          trades.length > 0
+            ? Math.floor(Math.min(...trades.map((t) => t.timestamp)) / 1000) - 60
+            : nowSec - 60;
+        pts = [
+          { time: earliestTs, value: startCap },
+          { time: Math.max(earliestTs + 10, nowSec), value: curTotalEur },
+        ];
+      } else {
+        const last = pts[pts.length - 1];
+        if (nowSec > last.time) {
+          pts.push({ time: nowSec, value: curTotalEur });
+        } else {
+          pts[pts.length - 1] = { time: last.time, value: curTotalEur };
+        }
+      }
+      return pts.map((pt) => ({
+        time: pt.time,
+        value: convertAmount(pt.value, "EUR"),
+      }));
+    }
+
     if (activeHoldings.length === 0 || Object.keys(candlesBySym).length === 0) {
       return [];
     }
@@ -476,7 +742,86 @@ export const PortfolioPage: React.FC = () => {
       }
     }
     return series;
-  }, [activeHoldings, candlesBySym, liveCurrencies, displayCurrency, eurUsdRate]);
+  }, [
+    accountMode,
+    isDayBotView,
+    isNqBotView,
+    equityCurves,
+    curBotHistory,
+    paperHistory,
+    curBotCashEur,
+    paperCashEur,
+    activeHoldings,
+    candlesBySym,
+    livePrices,
+    liveCurrencies,
+    displayCurrency,
+    fxRates,
+  ]);
+
+  // Persist real-time equity snapshots for Paper & Bot modes
+  useEffect(() => {
+    if (accountMode !== "paper" && accountMode !== "bot") return;
+    const curveSlot: "paper" | "bot" | "daybot" | "nqbot" =
+      accountMode === "bot"
+        ? isNqBotView
+          ? "nqbot"
+          : isDayBotView
+          ? "daybot"
+          : "bot"
+        : "paper";
+    const startCap = curveSlot === "nqbot" ? 100000 : 10000;
+    const key =
+      curveSlot === "nqbot"
+        ? "omnichart_nqbot_equity_curve"
+        : curveSlot === "daybot"
+        ? "omnichart_daybot_equity_curve"
+        : curveSlot === "bot"
+        ? "omnichart_bot_equity_curve"
+        : "omnichart_paper_equity_curve";
+    const trades = accountMode === "bot" ? curBotHistory : paperHistory;
+    let holdingsEur = 0;
+    for (const h of activeHoldings) {
+      const u = h.symbol.toUpperCase();
+      const px = livePrices[u] ?? h.avgPrice;
+      const assetCur = inferAssetCurrency(
+        u,
+        (h as { currency?: string }).currency || liveCurrencies[u]
+      );
+      holdingsEur += convertToEur(h.quantity * px, assetCur, fxRates);
+    }
+    const curTotalEur = Number(
+      ((accountMode === "bot" ? curBotCashEur : paperCashEur) + holdingsEur).toFixed(2)
+    );
+    const nowSec = Math.floor(Date.now() / 1000);
+    setEquityCurves((prev) => {
+      const list = [...prev[curveSlot]];
+      if (list.length === 0) {
+        const earliestTs =
+          trades.length > 0
+            ? Math.floor(Math.min(...trades.map((t) => t.timestamp)) / 1000) - 60
+            : nowSec - 60;
+        list.push(
+          { time: earliestTs, value: startCap },
+          { time: Math.max(earliestTs + 10, nowSec), value: curTotalEur }
+        );
+      } else {
+        const last = list[list.length - 1];
+        if (nowSec - last.time >= 30 || Math.abs(curTotalEur - last.value) >= 0.25) {
+          if (nowSec > last.time) {
+            list.push({ time: nowSec, value: curTotalEur });
+          } else {
+            list[list.length - 1] = { time: last.time, value: curTotalEur };
+          }
+        } else {
+          return prev;
+        }
+      }
+      const trimmed = list.slice(-500);
+      localStorage.setItem(key, JSON.stringify(trimmed));
+      return { ...prev, [curveSlot]: trimmed };
+    });
+  }, [accountMode, isDayBotView, isNqBotView, activeHoldings, livePrices, liveCurrencies, fxRates, curBotCashEur, paperCashEur, curBotHistory.length, paperHistory.length]);
 
   const displayedHistory = useMemo(() => {
     if (historySeries.length < 2 || perfPeriod === "ALL") return historySeries;
@@ -512,7 +857,8 @@ export const PortfolioPage: React.FC = () => {
       rightPriceScale: { borderColor: activeTheme.border },
       timeScale: {
         borderColor: activeTheme.border,
-        timeVisible: false,
+        timeVisible: accountMode !== "real",
+        secondsVisible: false,
         fixLeftEdge: true,
         fixRightEdge: true,
       },
@@ -561,16 +907,10 @@ export const PortfolioPage: React.FC = () => {
     return activeHoldings.map((h) => {
       const u = h.symbol.toUpperCase();
       const curPrice = livePrices[u] ?? h.avgPrice;
-      const assetCur =
-        liveCurrencies[u] ||
-        (u.endsWith(".BR") ||
-        u.endsWith(".AS") ||
-        u.endsWith(".PA") ||
-        u.endsWith(".DE") ||
-        u.endsWith(".MI") ||
-        u.endsWith(".MC")
-          ? "EUR"
-          : "USD");
+      const assetCur = inferAssetCurrency(
+        u,
+        (h as { currency?: string }).currency || liveCurrencies[u]
+      );
       const invested = convertAmount(h.quantity * h.avgPrice, assetCur);
       const value = convertAmount(h.quantity * curPrice, assetCur);
       const pnl = value - invested;
@@ -623,6 +963,62 @@ export const PortfolioPage: React.FC = () => {
       items,
     };
   }, [enriched, insightsBySym]);
+
+  const omniScoresBySym = useMemo(() => {
+    const map: Record<string, OmniScoreResult> = {};
+    for (const item of enriched) {
+      const symUpper = item.symbol.toUpperCase();
+      const benchSym = getBenchmarkForSymbol(symUpper).symbol;
+      map[symUpper] = computeOmniScore({
+        symbol: item.symbol,
+        candles: candlesBySym[symUpper] ?? [],
+        benchmarkCandles: benchmarkCandles[benchSym] ?? [],
+        insights: insightsBySym[symUpper] ?? null,
+        language: isNl ? "nl" : "en",
+      });
+    }
+    return map;
+  }, [enriched, candlesBySym, benchmarkCandles, insightsBySym, isNl]);
+
+  const portfolioOmniStats = useMemo(() => {
+    if (enriched.length === 0) return null;
+    let totalWeight = 0;
+    let weightedSum = 0;
+    let techSum = 0;
+    let fundSum = 0;
+    let sentSum = 0;
+    let riskSum = 0;
+    let buyCount = 0;
+    let holdCount = 0;
+    let sellCount = 0;
+    for (const item of enriched) {
+      const res = omniScoresBySym[item.symbol.toUpperCase()];
+      if (!res) continue;
+      const w = item.value > 0 ? item.value : 1;
+      totalWeight += w;
+      weightedSum += res.score * w;
+      techSum += res.subScores.technical * w;
+      fundSum += res.subScores.fundamental * w;
+      sentSum += res.subScores.sentiment * w;
+      riskSum += res.subScores.risk * w;
+      if (res.score >= 7) buyCount++;
+      else if (res.score <= 3) sellCount++;
+      else holdCount++;
+    }
+    if (totalWeight <= 0) return null;
+    const avg = weightedSum / totalWeight;
+    return {
+      avgScore: Number(avg.toFixed(1)),
+      roundedScore: Math.round(avg),
+      technical: Number((techSum / totalWeight).toFixed(1)),
+      fundamental: Number((fundSum / totalWeight).toFixed(1)),
+      sentiment: Number((sentSum / totalWeight).toFixed(1)),
+      risk: Number((riskSum / totalWeight).toFixed(1)),
+      buyCount,
+      holdCount,
+      sellCount,
+    };
+  }, [enriched, omniScoresBySym]);
 
   const sectorBreakdown = useMemo(() => {
     const totalsBySector = new Map<string, number>();
@@ -850,7 +1246,8 @@ export const PortfolioPage: React.FC = () => {
     }
   };
 
-  const paperCashDisplay = convertAmount(paperCashEur, "EUR");
+  const activeCashEur = accountMode === "bot" ? curBotCashEur : paperCashEur;
+  const paperCashDisplay = convertAmount(activeCashEur, "EUR");
   const paperTotalAccountVal = totals.totalVal + paperCashDisplay;
 
   return (
@@ -878,6 +1275,26 @@ export const PortfolioPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setShowPositionsDock((v) => !v)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium transition ${
+              showPositionsDock
+                ? "bg-[var(--oc-elevated)] border-[var(--oc-accent)]/50 text-[var(--oc-text)]"
+                : "bg-[var(--oc-elevated)] border-[var(--oc-border)] text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
+            }`}
+            title={isNl ? "Posities & orders in/uitklappen" : "Toggle positions & orders panel"}
+          >
+            {showPositionsDock ? (
+              <PanelLeftClose className="w-3.5 h-3.5 text-[var(--oc-accent)]" />
+            ) : (
+              <PanelLeftOpen className="w-3.5 h-3.5 text-[var(--oc-accent)]" />
+            )}
+            <span>
+              {isNl ? "Posities" : "Positions"} ({enriched.length})
+            </span>
+          </button>
+
           <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] text-xs">
             <button
               type="button"
@@ -901,6 +1318,21 @@ export const PortfolioPage: React.FC = () => {
             >
               <Wallet className="w-3.5 h-3.5" />
               <span>Paper Trading</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchAccountMode("bot")}
+              className={`px-3 py-1 rounded-full font-medium transition flex items-center gap-1.5 ${
+                accountMode === "bot"
+                  ? "bg-[#2962ff] text-white font-semibold"
+                  : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
+              }`}
+            >
+              <Bot className="w-3.5 h-3.5" />
+              <span>Omni Bot</span>
+              {(botEnabled || dayBotEnabled || nqBotEnabled) && (
+                <span className="w-1.5 h-1.5 rounded-full bg-[#089981] animate-pulse" />
+              )}
             </button>
           </div>
 
@@ -935,36 +1367,913 @@ export const PortfolioPage: React.FC = () => {
         </div>
       </header>
 
-      {/* Scrollable Fullscreen Content */}
-      <div className="flex-1 overflow-y-auto px-10 py-8">
-        <div className="max-w-[1440px] w-full mx-auto space-y-6">
+      {/* Split Workspace: Collapsible Left Positions/Orders Dock + Right Analytics */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        {showPositionsDock && (
+          <aside className="w-[360px] xl:w-[410px] border-r border-[var(--oc-border)] bg-[var(--oc-surface)]/45 overflow-y-auto p-5 space-y-4 shrink-0">
+            {/* Order Ticket / Add Position */}
+            {accountMode === "real" ? (
+              <form
+                onSubmit={handleAdd}
+                className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-4 space-y-2.5"
+              >
+                <div className="text-[11px] font-semibold text-[var(--oc-muted)] uppercase tracking-wider">
+                  {t.addPosition}
+                </div>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[var(--oc-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={symbolQuery}
+                    onChange={(e) => {
+                      setSymbolQuery(e.target.value);
+                      setSelectedName("");
+                    }}
+                    placeholder={t.tickerPlaceholder}
+                    className="w-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-xl pl-9 pr-3 py-2 text-xs font-mono outline-none"
+                  />
+                  {searchResults.length > 0 && (
+                    <div className="absolute left-0 right-0 top-10 bg-[var(--oc-surface)] border border-[var(--oc-border)] rounded-2xl shadow-2xl z-50 max-h-52 overflow-y-auto p-1.5">
+                      {searchResults.map((r) => (
+                        <button
+                          key={`${r.symbol}-${r.exchange}`}
+                          type="button"
+                          onClick={() => {
+                            setSymbolQuery(r.symbol);
+                            setSelectedName(r.name);
+                            setSearchResults([]);
+                          }}
+                          className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-[var(--oc-elevated)] text-left text-xs"
+                        >
+                          <span className="font-mono font-semibold">{r.symbol}</span>
+                          <span className="text-[var(--oc-muted)] truncate ml-2">
+                            {r.name}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={quantityInput}
+                    onChange={(e) => setQuantityInput(e.target.value)}
+                    placeholder={t.quantity}
+                    className="w-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-xl px-3 py-2 text-xs font-mono outline-none"
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={avgPriceInput}
+                    onChange={(e) => setAvgPriceInput(e.target.value)}
+                    placeholder={t.avgBuyPriceOptional}
+                    className="w-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-xl px-3 py-2 text-xs font-mono outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={addingBusy}
+                  className="w-full flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] hover:opacity-90 disabled:opacity-50 text-xs font-semibold transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{addingBusy ? "..." : t.open}</span>
+                </button>
+              </form>
+            ) : accountMode === "bot" ? (
+              <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-4 space-y-3">
+                {/* Clean Switcher between Swing, Daytrade & Nasdaq 100K (all can run together!) */}
+                <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)] text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => switchBotType("swing")}
+                    className={`flex-1 py-1 rounded-full font-semibold transition flex items-center justify-center gap-1 ${
+                      botType === "swing"
+                        ? "bg-[var(--oc-elevated)] text-[var(--oc-text)] shadow-sm"
+                        : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
+                    }`}
+                  >
+                    <span>Swing</span>
+                    {botEnabled && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#089981] animate-pulse" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchBotType("daytrade")}
+                    className={`flex-1 py-1 rounded-full font-semibold transition flex items-center justify-center gap-1 ${
+                      botType === "daytrade"
+                        ? "bg-[var(--oc-elevated)] text-[var(--oc-text)] shadow-sm"
+                        : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
+                    }`}
+                  >
+                    <span>Day 24/7</span>
+                    {dayBotEnabled && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#089981] animate-pulse" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchBotType("nasdaq")}
+                    className={`flex-1 py-1 rounded-full font-semibold transition flex items-center justify-center gap-1 ${
+                      botType === "nasdaq"
+                        ? "bg-[var(--oc-elevated)] text-[var(--oc-text)] shadow-sm"
+                        : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
+                    }`}
+                  >
+                    <span>NQ 100K</span>
+                    {nqBotEnabled && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#089981] animate-pulse" />
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Bot className="w-4 h-4 text-[var(--oc-accent)]" />
+                    <span className="text-xs font-semibold">
+                      {isNqBotView
+                        ? "Nasdaq 100K Funded"
+                        : isDayBotView
+                        ? "Omni Daytrade Bot"
+                        : "Omni Swing Bot"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isNqBotView && nqBotStatus === "breached"}
+                    onClick={() =>
+                      isNqBotView
+                        ? setNqBotEnabled(!nqBotEnabled)
+                        : isDayBotView
+                        ? setDayBotEnabled(!dayBotEnabled)
+                        : setBotEnabled(!botEnabled)
+                    }
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold transition disabled:opacity-50 ${
+                      curBotEnabled
+                        ? "bg-[#089981]/15 text-[#089981] border border-[#089981]/40"
+                        : "bg-[var(--oc-elevated)] text-[var(--oc-muted)] border border-[var(--oc-border)] hover:text-[var(--oc-text)]"
+                    }`}
+                  >
+                    {curBotEnabled ? (
+                      <>
+                        <Pause className="w-3 h-3" />
+                        <span>{isNl ? "Actief" : "Running"}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3 h-3" />
+                        <span>{isNl ? "Start Bot" : "Start Bot"}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {isNqBotView ? (
+                  <div className="text-[11px] text-[var(--oc-muted)] leading-relaxed">
+                    {isNl
+                      ? "100K Prop-Challenge op Nasdaq (NQ=F, QQQ & NDX). 8s 1m/5m/15m quant-scalps • Target +8% • Max Daily DD -4% • Max DD -8%."
+                      : "100K Prop-Challenge on Nasdaq (NQ=F, QQQ & NDX). 8s 1m/5m/15m quant scalps • Target +8% • Max Daily DD -4% • Max DD -8%."}
+                  </div>
+                ) : !isDayBotView ? (
+                  <>
+                    <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] text-[11px]">
+                      {(
+                        [
+                          { id: "safe", label: "Safe", activeCls: "bg-[#089981] text-white" },
+                          { id: "balanced", label: "Balanced", activeCls: "bg-[#2962ff] text-white" },
+                          { id: "aggressive", label: "Aggressive", activeCls: "bg-[#f59e0b] text-[#090c12]" },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setBotRiskMode(m.id)}
+                          className={`flex-1 py-1 rounded-full font-semibold transition ${
+                            botRiskMode === m.id
+                              ? m.activeCls
+                              : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {(() => {
+                      const prof = getBotProfile(botRiskMode);
+                      return (
+                        <div className="text-[11px] text-[var(--oc-muted)] leading-relaxed">
+                          {isNl
+                            ? `100 aandelen • Score ≥ ${prof.minScore}/10 • Win ≥ ${prof.minWinRate}% • Max ${prof.maxPositions} posities (${Math.round(prof.maxPosPct * 100)}%) • SL -${prof.stopLossPct}% / TP +${prof.takeProfitPct}%.`
+                            : `100 stocks • Score ≥ ${prof.minScore}/10 • Win ≥ ${prof.minWinRate}% • Max ${prof.maxPositions} positions (${Math.round(prof.maxPosPct * 100)}%) • SL -${prof.stopLossPct}% / TP +${prof.takeProfitPct}%.`}
+                        </div>
+                      );
+                    })()}
+                  </>
+                ) : (
+                  <div className="text-[11px] text-[var(--oc-muted)] leading-relaxed">
+                    {isNl
+                      ? "Snelle 10s scan (5m + 1h MTF-filter) op open markten & 24/7 Crypto. Dynamische ATR SL/TP, Break-Even Protect, BTC-filter & 30m cooldown."
+                      : "Fast 10s scan (5m + 1h MTF filter) on open markets & 24/7 Crypto. Dynamic ATR SL/TP, Break-Even Protect, BTC filter & 30m cooldown."}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={curBotScanning}
+                    onClick={() =>
+                      isNqBotView
+                        ? runNasdaqFundedBotCycle(true)
+                        : isDayBotView
+                        ? runDaytradeBotCycle(true)
+                        : runOmniBotCycle()
+                    }
+                    className="flex-1 py-2 rounded-full bg-[var(--oc-accent)] hover:opacity-90 disabled:opacity-50 text-[var(--oc-accent-fg)] text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${curBotScanning ? "animate-spin" : ""}`}
+                    />
+                    <span>
+                      {curBotScanning
+                        ? isNl
+                          ? "Scannen..."
+                          : "Scanning..."
+                        : isNl
+                        ? "Nu Scannen & Handelen"
+                        : "Scan & Trade Now"}
+                    </span>
+                  </button>
+                </div>
+
+                {curBotLastScanAt && (
+                  <div className="text-[10px] font-mono text-[var(--oc-muted)] text-center">
+                    {isNl ? "Laatste scan:" : "Last scan:"}{" "}
+                    {new Date(curBotLastScanAt).toLocaleTimeString()}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <form
+                onSubmit={handlePaperOrder}
+                className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-4 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-[var(--oc-muted)] uppercase tracking-wider">
+                    {isNl ? "Paper Order" : "Paper Order"}
+                  </span>
+                  <div className="flex items-center gap-1 p-0.5 rounded-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaperSide("BUY");
+                        setPaperError(null);
+                      }}
+                      className={`px-2.5 py-0.5 rounded-full font-semibold transition ${
+                        paperSide === "BUY"
+                          ? "bg-[#089981] text-white"
+                          : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
+                      }`}
+                    >
+                      {isNl ? "Koop" : "Buy"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaperSide("SELL");
+                        setPaperError(null);
+                      }}
+                      className={`px-2.5 py-0.5 rounded-full font-semibold transition ${
+                        paperSide === "SELL"
+                          ? "bg-[#f23645] text-white"
+                          : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
+                      }`}
+                    >
+                      {isNl ? "Verkoop" : "Sell"}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[var(--oc-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={symbolQuery}
+                    onChange={(e) => {
+                      setSymbolQuery(e.target.value);
+                      setSelectedName("");
+                      setPaperError(null);
+                    }}
+                    placeholder={t.tickerPlaceholder}
+                    className="w-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-xl pl-9 pr-3 py-2 text-xs font-mono outline-none"
+                  />
+                  {searchResults.length > 0 && (
+                    <div className="absolute left-0 right-0 top-10 bg-[var(--oc-surface)] border border-[var(--oc-border)] rounded-2xl shadow-2xl z-50 max-h-52 overflow-y-auto p-1.5">
+                      {searchResults.map((r) => (
+                        <button
+                          key={`${r.symbol}-${r.exchange}`}
+                          type="button"
+                          onClick={() => {
+                            setSymbolQuery(r.symbol);
+                            setSelectedName(r.name);
+                            setSearchResults([]);
+                            setPaperError(null);
+                          }}
+                          className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-[var(--oc-elevated)] text-left text-xs"
+                        >
+                          <span className="font-mono font-semibold">{r.symbol}</span>
+                          <span className="text-[var(--oc-muted)] truncate ml-2">
+                            {r.name}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {resolvedTicketSym && livePrices[resolvedTicketSym] > 0 && (
+                  <div className="text-[11px] font-mono px-3 py-1 rounded-xl bg-[var(--oc-elevated)] border border-[var(--oc-border)] flex items-center justify-between">
+                    <span className="text-[var(--oc-muted)]">Live {resolvedTicketSym}:</span>
+                    <strong>
+                      {livePrices[resolvedTicketSym].toFixed(2)}{" "}
+                      {inferAssetCur(resolvedTicketSym)}
+                    </strong>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-12 gap-1.5 items-center">
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={quantityInput}
+                    onChange={(e) => {
+                      setQuantityInput(e.target.value);
+                      setPaperError(null);
+                    }}
+                    placeholder={t.quantity}
+                    className="col-span-5 bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-xl px-3 py-2 text-xs font-mono outline-none"
+                  />
+                  <div className="col-span-7 flex items-center gap-1">
+                    {[0.25, 0.5, 1].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => handleQuickPaperSize(pct)}
+                        className="flex-1 py-2 rounded-xl bg-[var(--oc-elevated)] hover:opacity-80 border border-[var(--oc-border)] text-[11px] font-mono font-medium transition"
+                      >
+                        {pct * 100}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={addingBusy}
+                  className={`w-full py-2 px-4 rounded-xl text-white hover:opacity-90 disabled:opacity-50 text-xs font-semibold transition ${
+                    paperSide === "BUY" ? "bg-[#089981]" : "bg-[#f23645]"
+                  }`}
+                >
+                  {addingBusy
+                    ? "..."
+                    : paperSide === "BUY"
+                    ? isNl
+                      ? "Koop tegen live koers"
+                      : "Buy at live price"
+                    : isNl
+                    ? "Verkoop tegen live koers"
+                    : "Sell at live price"}
+                </button>
+
+                {paperError && (
+                  <div className="text-[11px] text-[#f23645] bg-[#f23645]/10 border border-[#f23645]/25 rounded-xl px-3 py-1.5">
+                    {paperError}
+                  </div>
+                )}
+              </form>
+            )}
+
+            {/* Purchased Positions (Always visible at top-left!) */}
+            <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] overflow-hidden">
+              <div className="px-4 py-3 border-b border-[var(--oc-border)] flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--oc-muted)]">
+                  {accountMode === "paper"
+                    ? isNl
+                      ? "Gekochte Bedrijven"
+                      : "Paper Holdings"
+                    : isNl
+                    ? "Posities"
+                    : "Holdings"}
+                </span>
+                <span className="text-[11px] font-mono text-[var(--oc-muted)]">
+                  {enriched.length}
+                </span>
+              </div>
+
+              {enriched.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[var(--oc-muted)]">
+                  {t.noPositions}
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--oc-border)]">
+                  {enriched.map((item, idx) => {
+                    const isUp = item.pnl >= 0;
+                    const symUpper = item.symbol.toUpperCase();
+                    const dayChg = liveChanges[symUpper] ?? null;
+                    const dayIsUp = (dayChg ?? 0) >= 0;
+                    const weightPct =
+                      totals.totalVal > 0
+                        ? (item.value / totals.totalVal) * 100
+                        : 0;
+                    const accentColor = ALLOC_COLORS[idx % ALLOC_COLORS.length];
+                    const cleanTicker = symUpper.split(".")[0];
+                    const badgeText = cleanTicker.slice(0, 3);
+                    const divYield = insightsBySym[symUpper]?.dividend_yield ?? 0;
+                    const sectorLabel =
+                      item.sector && item.sector !== "—"
+                        ? translateSector(item.sector, language)
+                        : null;
+                    const personalNote = holdingNotes[symUpper] ?? "";
+                    const isEditingNote = editingNoteSym === symUpper;
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="px-4 py-3.5 hover:bg-[var(--oc-elevated)]/55 transition space-y-2.5"
+                      >
+                        {/* Top row: Company avatar + clickable name + live value & P&L */}
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openCompanyDashboard(item.symbol, item.name)
+                              }
+                              title={
+                                isNl
+                                  ? `Open ${item.name} dashboard`
+                                  : `Open ${item.name} dashboard`
+                              }
+                              style={{
+                                backgroundColor: `${accentColor}1c`,
+                                borderColor: `${accentColor}45`,
+                                color: accentColor,
+                              }}
+                              className="w-9 h-9 rounded-xl border flex items-center justify-center font-mono font-bold text-[11px] shrink-0 hover:scale-105 transition"
+                            >
+                              {badgeText}
+                            </button>
+
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openCompanyDashboard(item.symbol, item.name)
+                                  }
+                                  className="text-left group min-w-0 flex items-center gap-1"
+                                >
+                                  <span className="font-mono font-semibold text-xs group-hover:text-[var(--oc-accent)] transition truncate">
+                                    {item.symbol}
+                                  </span>
+                                  <ArrowUpRight className="w-3 h-3 text-[var(--oc-muted)] opacity-0 group-hover:opacity-100 group-hover:text-[var(--oc-accent)] transition shrink-0" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveSymbol(item.symbol, item.name);
+                                    setActiveView("terminal");
+                                  }}
+                                  title={isNl ? "Open Pro Chart" : "Open Pro Chart"}
+                                  className="p-0.5 rounded text-[var(--oc-muted)] hover:text-[var(--oc-accent)] transition shrink-0"
+                                >
+                                  <LineChart className="w-3 h-3" />
+                                </button>
+                                {(() => {
+                                  if (isDayBotView || isNqBotView) {
+                                    const dayScore =
+                                      (item as { entryScore?: number }).entryScore ?? 7;
+                                    const osColor = getOmniScoreColor(dayScore);
+                                    const tfTag = isNqBotView ? "1m" : "5m";
+                                    return (
+                                      <span
+                                        title={`${tfTag} Quant Entry Score ${dayScore}/10`}
+                                        style={{
+                                          backgroundColor: `${osColor}1a`,
+                                          borderColor: `${osColor}40`,
+                                          color: osColor,
+                                        }}
+                                        className="px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-bold leading-none shrink-0"
+                                      >
+                                        {tfTag} {dayScore}/10
+                                      </span>
+                                    );
+                                  }
+                                  const os = omniScoresBySym[symUpper];
+                                  if (!os) return null;
+                                  const osColor = getOmniScoreColor(os.score);
+                                  return (
+                                    <span
+                                      title={`Omni Score ${os.score}/10 (${os.ratingLabel}) • T:${os.subScores.technical} F:${os.subScores.fundamental} S:${os.subScores.sentiment} R:${os.subScores.risk}`}
+                                      style={{
+                                        backgroundColor: `${osColor}1a`,
+                                        borderColor: `${osColor}40`,
+                                        color: osColor,
+                                      }}
+                                      className="px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-bold leading-none shrink-0"
+                                    >
+                                      {os.score}/10
+                                    </span>
+                                  );
+                                })()}
+                              </div>
+                              <div className="text-[11px] text-[var(--oc-muted)] truncate max-w-[165px]">
+                                {item.name}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-right font-mono shrink-0">
+                            <div className="text-xs font-semibold">
+                              <AnimatedTickerNumber
+                                value={item.value}
+                                prefix={`${curSymbol} `}
+                                decimals={2}
+                              />
+                            </div>
+                            <div
+                              className={`text-[11px] font-semibold ${
+                                isUp ? "text-[#089981]" : "text-[#f23645]"
+                              }`}
+                            >
+                              <AnimatedTickerNumber
+                                value={item.pnl}
+                                signed
+                                decimals={2}
+                                flashOnChange={false}
+                              />{" "}
+                              ({item.pnlPct.toFixed(1)}%)
+                            </div>
+                            {dayChg !== null && (
+                              <div
+                                className={`text-[10px] ${
+                                  dayIsUp ? "text-[#089981]/85" : "text-[#f23645]/85"
+                                }`}
+                              >
+                                {isNl ? "Vandaag" : "Today"} {dayIsUp ? "+" : ""}
+                                {dayChg.toFixed(2)}%
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Personal position breakdown: shares, avg entry vs live price & weight bar */}
+                        <div className="rounded-xl bg-[var(--oc-bg)]/55 border border-[var(--oc-border)]/70 px-2.5 py-2 space-y-1.5">
+                          <div className="flex items-center justify-between text-[10px] font-mono">
+                            <span className="text-[var(--oc-text)] font-medium">
+                              {item.quantity} {isNl ? "st." : "sh."}
+                              <span className="text-[var(--oc-muted)]"> • </span>
+                              <span className="text-[var(--oc-muted)]">
+                                {isNl ? "GAK" : "Avg"} {item.avgPrice.toFixed(2)}
+                              </span>
+                              <span className="text-[var(--oc-muted)]"> → </span>
+                              <span>
+                                {item.curPrice.toFixed(2)} {item.assetCur}
+                              </span>
+                            </span>
+                            <span className="text-[var(--oc-muted)] font-semibold">
+                              {weightPct.toFixed(1)}%
+                            </span>
+                          </div>
+                          <div className="h-1 w-full rounded-full bg-[var(--oc-border)]/70 overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all duration-300"
+                              style={{
+                                width: `${Math.min(100, Math.max(3, weightPct))}%`,
+                                backgroundColor: accentColor,
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Sector & Dividend pills */}
+                        {(sectorLabel || divYield > 0) && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {sectorLabel && (
+                              <span className="px-2 py-0.5 rounded-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] text-[10px] text-[var(--oc-muted)] truncate max-w-[165px]">
+                                {sectorLabel}
+                              </span>
+                            )}
+                            {divYield > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#089981]/10 border border-[#089981]/25 text-[10px] font-mono font-medium text-[#089981]">
+                                Div {divYield.toFixed(1)}%
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Personal investment note / thesis */}
+                        {isEditingNote ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              saveHoldingNote(symUpper, noteDraft);
+                            }}
+                            className="flex items-center gap-1.5"
+                          >
+                            <input
+                              type="text"
+                              autoFocus
+                              value={noteDraft}
+                              onChange={(e) => setNoteDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") setEditingNoteSym(null);
+                              }}
+                              placeholder={
+                                isNl
+                                  ? "Jouw reden / koersdoel..."
+                                  : "Your thesis / target..."
+                              }
+                              className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-[var(--oc-bg)] border border-[var(--oc-accent)]/60 text-[11px] text-[var(--oc-text)] placeholder:text-[var(--oc-muted)] focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              className="p-1 rounded-lg bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] hover:opacity-90 transition"
+                              title={isNl ? "Opslaan" : "Save"}
+                            >
+                              <Check className="w-3 h-3" />
+                            </button>
+                          </form>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNoteDraft(personalNote);
+                                setEditingNoteSym(symUpper);
+                              }}
+                              className="flex items-center gap-1.5 text-left min-w-0 text-[11px] text-[var(--oc-muted)] hover:text-[var(--oc-text)] transition group"
+                            >
+                              <Pencil className="w-3 h-3 shrink-0 opacity-60 group-hover:opacity-100" />
+                              <span className="truncate italic">
+                                {personalNote
+                                  ? personalNote
+                                  : isNl
+                                    ? "Persoonlijke notitie toevoegen..."
+                                    : "Add personal note..."}
+                              </span>
+                            </button>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              {accountMode === "bot" ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const realEur =
+                                      displayCurrency === "EUR"
+                                        ? item.value
+                                        : item.value / eurUsdRate;
+                                    const invEur =
+                                      displayCurrency === "EUR"
+                                        ? item.invested
+                                        : item.invested / eurUsdRate;
+                                    const pnlEur = realEur - invEur;
+                                    const sellFn = isNqBotView
+                                      ? executeNqBotSell
+                                      : isDayBotView
+                                      ? executeDayBotSell
+                                      : executeBotSell;
+                                    const logFn = isNqBotView
+                                      ? appendNqBotLog
+                                      : isDayBotView
+                                      ? appendDayBotLog
+                                      : appendBotLog;
+                                    const ok = sellFn({
+                                      symbol: symUpper,
+                                      price: item.curPrice,
+                                      totalEur: realEur,
+                                      realizedPnlEur: pnlEur,
+                                      realizedPnlPct: item.pnlPct,
+                                      reason: isNl ? "Handmatig gesloten" : "Manual close",
+                                      score: omniScoresBySym[symUpper]?.score ?? 5,
+                                    });
+                                    if (ok) {
+                                      logFn({
+                                        level: pnlEur >= 0 ? "win" : "loss",
+                                        symbol: symUpper,
+                                        message: `${isNl ? "HANDMATIG GESLOTEN" : "MANUAL CLOSE"} ${symUpper} (${pnlEur >= 0 ? "+" : ""}€${pnlEur.toFixed(2)})`,
+                                      });
+                                    }
+                                  }}
+                                  className="px-2 py-0.5 rounded-full bg-[#f23645]/10 text-[#f23645] hover:bg-[#f23645]/20 text-[10px] font-semibold transition"
+                                >
+                                  {isNl ? "Sluit" : "Close"}
+                                </button>
+                              ) : accountMode === "paper" ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPaperSide("BUY");
+                                      setSymbolQuery(item.symbol);
+                                      setSelectedName(item.name);
+                                      setQuantityInput("");
+                                      setPaperError(null);
+                                    }}
+                                    className="px-2 py-0.5 rounded-full bg-[#089981]/10 text-[#089981] hover:bg-[#089981]/20 text-[10px] font-semibold transition"
+                                  >
+                                    +{isNl ? "Bij" : "Buy"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPaperSide("SELL");
+                                      setSymbolQuery(item.symbol);
+                                      setSelectedName(item.name);
+                                      setQuantityInput(String(item.quantity));
+                                      setPaperError(null);
+                                    }}
+                                    className="px-2 py-0.5 rounded-full bg-[#f23645]/10 text-[#f23645] hover:bg-[#f23645]/20 text-[10px] font-semibold transition"
+                                  >
+                                    {isNl ? "Verkoop" : "Sell"}
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSymbolQuery(item.symbol);
+                                      setSelectedName(item.name);
+                                      setAvgPriceInput(item.curPrice.toFixed(2));
+                                      setQuantityInput("");
+                                    }}
+                                    className="px-2 py-0.5 rounded-full bg-[var(--oc-accent)]/12 text-[var(--oc-accent)] hover:bg-[var(--oc-accent)]/20 text-[10px] font-semibold transition"
+                                  >
+                                    +{isNl ? "Bij" : "Add"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => removePortfolioHolding(item.id)}
+                                    className="p-1 rounded-full text-[var(--oc-muted)] hover:text-[#f23645] hover:bg-[#f23645]/10 transition"
+                                    title={isNl ? "Verwijderen" : "Remove"}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Compact Bot Trade History inside Left Dock */}
+            {accountMode === "bot" && curBotHistory.length > 0 && (
+              <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-4 space-y-2.5">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--oc-muted)]">
+                  <History className="w-3.5 h-3.5" />
+                  <span>
+                    {isNqBotView
+                      ? "Nasdaq 100K Orders"
+                      : isDayBotView
+                      ? "Daytrade Orders"
+                      : "Swing Orders"}
+                  </span>
+                </div>
+                <div className="divide-y divide-[var(--oc-border)]">
+                  {curBotHistory.slice(0, 10).map((tr) => (
+                    <div key={tr.id} className="py-2 space-y-0.5 text-[11px] font-mono">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                              tr.side === "BUY"
+                                ? "bg-[#089981]/15 text-[#089981]"
+                                : "bg-[#f23645]/15 text-[#f23645]"
+                            }`}
+                          >
+                            {tr.side === "BUY" ? (isNl ? "KOOP" : "BUY") : isNl ? "VERK" : "SELL"}
+                          </span>
+                          <span className="font-semibold truncate">{tr.symbol}</span>
+                          <span className="text-[var(--oc-muted)] truncate">
+                            {tr.quantity}×{tr.price.toFixed(2)}
+                          </span>
+                        </div>
+                        {tr.side === "SELL" && typeof tr.realizedPnlEur === "number" ? (
+                          <span
+                            className={`font-semibold shrink-0 ${
+                              tr.realizedPnlEur >= 0 ? "text-[#089981]" : "text-[#f23645]"
+                            }`}
+                          >
+                            {tr.realizedPnlEur >= 0 ? "+" : ""}€{tr.realizedPnlEur.toFixed(2)}
+                          </span>
+                        ) : (
+                          <span className="font-semibold shrink-0">
+                            €{tr.totalEur.toFixed(0)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] font-sans text-[var(--oc-muted)] truncate">
+                        {tr.reason}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Compact Paper History inside Left Dock */}
+            {accountMode === "paper" && paperHistory.length > 0 && (
+              <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-4 space-y-2.5">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--oc-muted)]">
+                  <History className="w-3.5 h-3.5" />
+                  <span>{isNl ? "Recente Orders" : "Recent Orders"}</span>
+                </div>
+                <div className="divide-y divide-[var(--oc-border)]">
+                  {paperHistory.slice(0, 8).map((tr) => (
+                    <div
+                      key={tr.id}
+                      className="flex items-center justify-between gap-2 py-2 text-[11px] font-mono"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-semibold shrink-0 ${
+                            tr.side === "BUY"
+                              ? "bg-[#089981]/15 text-[#089981]"
+                              : "bg-[#f23645]/15 text-[#f23645]"
+                          }`}
+                        >
+                          {tr.side === "BUY"
+                            ? isNl
+                              ? "KOOP"
+                              : "BUY"
+                            : isNl
+                            ? "VERK"
+                            : "SELL"}
+                        </span>
+                        <span className="font-semibold truncate">{tr.symbol}</span>
+                        <span className="text-[var(--oc-muted)] truncate">
+                          {tr.quantity}×{tr.price.toFixed(2)}
+                        </span>
+                      </div>
+                      <span className="font-semibold shrink-0">
+                        €{tr.totalEur.toFixed(0)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
+
+        {/* Right Scrollable Analytics Area */}
+        <div className="flex-1 overflow-y-auto px-8 py-7">
+          <div className="max-w-[1280px] w-full mx-auto space-y-6">
           {/* Summary KPI Cards */}
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5">
               <div className="text-xs text-[var(--oc-muted)]">
-                {accountMode === "paper"
+                {accountMode === "bot"
+                  ? isNl
+                    ? "Bot Accountwaarde"
+                    : "Bot Account Value"
+                  : accountMode === "paper"
                   ? isNl
                     ? "Totale Oefenwaarde"
                     : "Paper Account Value"
                   : t.totalValue}
               </div>
               <div className="text-3xl font-mono font-semibold mt-1.5">
-                {curSymbol}{" "}
-                {(accountMode === "paper"
-                  ? paperTotalAccountVal
-                  : totals.totalVal
-                ).toLocaleString("nl-NL", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
+                <AnimatedTickerNumber
+                  value={
+                    accountMode === "paper" || accountMode === "bot"
+                      ? paperTotalAccountVal
+                      : totals.totalVal
+                  }
+                  prefix={`${curSymbol} `}
+                  decimals={2}
+                />
               </div>
-              {accountMode === "paper" && (
+              {(accountMode === "paper" || accountMode === "bot") && (
                 <div className="text-[11px] font-mono text-[var(--oc-muted)] mt-1">
-                  {isNl ? "Posities" : "Holdings"}: {curSymbol}{" "}
-                  {totals.totalVal.toLocaleString("nl-NL", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  {isNl ? "Posities" : "Holdings"}:{" "}
+                  <AnimatedTickerNumber
+                    value={totals.totalVal}
+                    prefix={`${curSymbol} `}
+                    decimals={2}
+                    flashOnChange={false}
+                  />
                 </div>
               )}
             </div>
@@ -983,22 +2292,25 @@ export const PortfolioPage: React.FC = () => {
                   totals.todayPnl >= 0 ? "text-[#089981]" : "text-[#f23645]"
                 }`}
               >
-                <span>
-                  {totals.todayPnl >= 0 ? "+" : "-"}
-                  {curSymbol}
-                  {Math.abs(totals.todayPnl).toLocaleString("nl-NL", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
-                </span>
+                <AnimatedTickerNumber
+                  value={totals.todayPnl}
+                  prefix={curSymbol}
+                  signed
+                  decimals={2}
+                />
                 <span className="text-sm px-2.5 py-0.5 rounded-full bg-current/10">
-                  {totals.todayPct >= 0 ? "+" : ""}
-                  {totals.todayPct.toFixed(2)}%
+                  <AnimatedTickerNumber
+                    value={totals.todayPct}
+                    suffix="%"
+                    signed
+                    decimals={2}
+                    flashOnChange={false}
+                  />
                 </span>
               </div>
             </div>
 
-            {accountMode === "paper" ? (
+            {accountMode === "paper" || accountMode === "bot" ? (
               <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs text-[var(--oc-muted)]">
@@ -1007,22 +2319,48 @@ export const PortfolioPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      resetPaperAccount();
+                      if (accountMode === "bot") {
+                        if (isNqBotView) {
+                          resetNqBotAccount();
+                          localStorage.removeItem("omnichart_nqbot_equity_curve");
+                          setEquityCurves((prev) => ({ ...prev, nqbot: [] }));
+                        } else if (isDayBotView) {
+                          resetDayBotAccount();
+                          localStorage.removeItem("omnichart_daybot_equity_curve");
+                          setEquityCurves((prev) => ({ ...prev, daybot: [] }));
+                        } else {
+                          resetBotAccount();
+                          localStorage.removeItem("omnichart_bot_equity_curve");
+                          setEquityCurves((prev) => ({ ...prev, bot: [] }));
+                        }
+                      } else {
+                        resetPaperAccount();
+                        localStorage.removeItem("omnichart_paper_equity_curve");
+                        setEquityCurves((prev) => ({ ...prev, paper: [] }));
+                      }
                       setPaperError(null);
                     }}
-                    title={isNl ? "Reset naar €10.000" : "Reset to €10,000"}
+                    title={
+                      isNqBotView
+                        ? isNl
+                          ? "Reset naar €100.000"
+                          : "Reset to €100,000"
+                        : isNl
+                        ? "Reset naar €10.000"
+                        : "Reset to €10,000"
+                    }
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--oc-elevated)] hover:opacity-80 border border-[var(--oc-border)] text-[10px] font-medium text-[var(--oc-muted)] hover:text-[var(--oc-text)] transition"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>Reset €10k</span>
+                    <span>{isNqBotView ? "Reset €100k" : "Reset €10k"}</span>
                   </button>
                 </div>
                 <div className="text-3xl font-mono font-semibold mt-1.5 text-[#089981]">
-                  {curSymbol}{" "}
-                  {paperCashDisplay.toLocaleString("nl-NL", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  <AnimatedTickerNumber
+                    value={paperCashDisplay}
+                    prefix={`${curSymbol} `}
+                    decimals={2}
+                  />
                 </div>
               </div>
             ) : (
@@ -1031,11 +2369,12 @@ export const PortfolioPage: React.FC = () => {
                   {t.totalInvested}
                 </div>
                 <div className="text-3xl font-mono font-semibold mt-1.5">
-                  {curSymbol}{" "}
-                  {totals.totalInv.toLocaleString("nl-NL", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  <AnimatedTickerNumber
+                    value={totals.totalInv}
+                    prefix={`${curSymbol} `}
+                    decimals={2}
+                    flashOnChange={false}
+                  />
                 </div>
               </div>
             )}
@@ -1047,21 +2386,385 @@ export const PortfolioPage: React.FC = () => {
                   totals.totalPnl >= 0 ? "text-[#089981]" : "text-[#f23645]"
                 }`}
               >
-                <span>
-                  {totals.totalPnl >= 0 ? "+" : "-"}
-                  {curSymbol}
-                  {Math.abs(totals.totalPnl).toLocaleString("nl-NL", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
-                </span>
+                <AnimatedTickerNumber
+                  value={totals.totalPnl}
+                  prefix={curSymbol}
+                  signed
+                  decimals={2}
+                />
                 <span className="text-sm px-2.5 py-0.5 rounded-full bg-current/10">
-                  {totals.totalPnlPct >= 0 ? "+" : ""}
-                  {totals.totalPnlPct.toFixed(2)}%
+                  <AnimatedTickerNumber
+                    value={totals.totalPnlPct}
+                    suffix="%"
+                    signed
+                    decimals={2}
+                    flashOnChange={false}
+                  />
                 </span>
               </div>
             </div>
           </div>
+
+          {/* Nasdaq 100K Funded Challenge & Live 7-Factor Quant Matrix */}
+          {isNqBotView && (
+            <div className="grid lg:grid-cols-12 gap-4">
+              {(() => {
+                const eqEur =
+                  displayCurrency === "EUR"
+                    ? paperTotalAccountVal
+                    : paperTotalAccountVal / fxRates.USD;
+                const profitFromStart = eqEur - 100000;
+                const profitPct = (profitFromStart / 100000) * 100;
+                const targetProgress = Math.max(
+                  0,
+                  Math.min(100, (profitFromStart / 8000) * 100)
+                );
+                const dailyDdPct =
+                  nqBotDailyStartEur > 0
+                    ? ((eqEur - nqBotDailyStartEur) / nqBotDailyStartEur) * 100
+                    : 0;
+                const totalDdLeft = Math.max(0, 8 + profitPct);
+                const dailyDdLeft = Math.max(0, 4 + dailyDdPct);
+                return (
+                  <div className="lg:col-span-5 rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5 space-y-3.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold">
+                        {isNl ? "100K Funded Challenge" : "100K Funded Challenge"}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                          nqBotStatus === "funded"
+                            ? "bg-[#089981]/15 text-[#089981]"
+                            : nqBotStatus === "breached"
+                            ? "bg-[#f23645]/15 text-[#f23645]"
+                            : "bg-[#2962ff]/15 text-[#2962ff]"
+                        }`}
+                      >
+                        {nqBotStatus === "funded"
+                          ? "FUNDED PASSED"
+                          : nqBotStatus === "breached"
+                          ? "BREACHED"
+                          : "CHALLENGE ACTIVE"}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-mono">
+                        <span className="text-[var(--oc-muted)]">
+                          {isNl ? "Doel (+8% / €108k)" : "Target (+8% / €108k)"}
+                        </span>
+                        <span className="font-semibold">
+                          {profitFromStart >= 0 ? "+" : ""}€
+                          {profitFromStart.toFixed(0)} ({profitPct >= 0 ? "+" : ""}
+                          {profitPct.toFixed(2)}%)
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-[var(--oc-border)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#089981] transition-all duration-500"
+                          style={{ width: `${targetProgress}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 text-xs font-mono">
+                      <div className="p-2.5 rounded-2xl bg-[var(--oc-bg)]/60 border border-[var(--oc-border)]">
+                        <div className="text-[10px] text-[var(--oc-muted)]">
+                          Daily DD Room (-4%)
+                        </div>
+                        <div
+                          className={`font-semibold mt-0.5 ${
+                            dailyDdLeft < 1.2 ? "text-[#f23645]" : "text-[var(--oc-text)]"
+                          }`}
+                        >
+                          {dailyDdLeft.toFixed(2)}% left
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-2xl bg-[var(--oc-bg)]/60 border border-[var(--oc-border)]">
+                        <div className="text-[10px] text-[var(--oc-muted)]">
+                          Max DD Room (-8%)
+                        </div>
+                        <div
+                          className={`font-semibold mt-0.5 ${
+                            totalDdLeft < 2.5 ? "text-[#f23645]" : "text-[var(--oc-text)]"
+                          }`}
+                        >
+                          {totalDdLeft.toFixed(2)}% left
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="lg:col-span-7 rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold">
+                    {isNl ? "Live Nasdaq Quant Matrix" : "Live Nasdaq Quant Matrix"}
+                  </span>
+                  {nqBotAnalysis && (
+                    <span className="text-xs font-mono text-[var(--oc-muted)]">
+                      {nqBotAnalysis.symbol} @ {nqBotAnalysis.price.toFixed(2)} •{" "}
+                      <strong className="text-[var(--oc-text)]">
+                        {nqBotAnalysis.score}/10 ({nqBotAnalysis.verdict})
+                      </strong>
+                    </span>
+                  )}
+                </div>
+
+                {!nqBotAnalysis ? (
+                  <div className="py-6 text-xs text-[var(--oc-muted)] text-center">
+                    {isNl
+                      ? "Start de Nasdaq 100K bot of klik op 'Nu Scannen & Handelen' voor live 1m/5m/15m berekeningen."
+                      : "Start the Nasdaq 100K bot or click 'Scan & Trade Now' for live 1m/5m/15m calculations."}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono">
+                    {[
+                      {
+                        k: "1m / 5m / 15m",
+                        v: `${nqBotAnalysis.ema1m} · ${nqBotAnalysis.ema5m} · ${nqBotAnalysis.ema15m}`,
+                        good:
+                          nqBotAnalysis.ema1m === "BULL" &&
+                          nqBotAnalysis.ema5m === "BULL",
+                      },
+                      {
+                        k: "VWAP Dist.",
+                        v: `${nqBotAnalysis.vwapDistPct >= 0 ? "+" : ""}${nqBotAnalysis.vwapDistPct}%`,
+                        good: nqBotAnalysis.vwapDistPct >= 0,
+                      },
+                      {
+                        k: "1m RSI / MACD",
+                        v: `${nqBotAnalysis.rsi1m} • ${nqBotAnalysis.macdSlope}`,
+                        good:
+                          nqBotAnalysis.rsi1m >= 46 &&
+                          nqBotAnalysis.rsi1m <= 70 &&
+                          nqBotAnalysis.macdSlope !== "NEG",
+                      },
+                      {
+                        k: "Vol / Eff / ATR",
+                        v: `${nqBotAnalysis.volRatio}× • ${nqBotAnalysis.efficiency} • ${nqBotAnalysis.atrPct}%`,
+                        good:
+                          nqBotAnalysis.volRatio >= 1.0 &&
+                          nqBotAnalysis.efficiency >= 0.22,
+                      },
+                    ].map((cell) => (
+                      <div
+                        key={cell.k}
+                        className="p-2.5 rounded-2xl bg-[var(--oc-bg)]/60 border border-[var(--oc-border)]"
+                      >
+                        <div className="text-[10px] text-[var(--oc-muted)]">
+                          {cell.k}
+                        </div>
+                        <div
+                          className={`text-[11px] font-semibold mt-1 truncate ${
+                            cell.good ? "text-[#089981]" : "text-[var(--oc-text)]"
+                          }`}
+                        >
+                          {cell.v}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Omni Bot Track Record & Live Decision Log */}
+          {accountMode === "bot" && (
+            <div className="grid lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-5 rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <Bot className="w-4 h-4 text-[var(--oc-accent)]" />
+                    <span>{isNl ? "Bot Track Record" : "Bot Track Record"}</span>
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold ${
+                      curBotEnabled
+                        ? "bg-[#089981]/15 text-[#089981]"
+                        : "bg-[var(--oc-elevated)] text-[var(--oc-muted)]"
+                    }`}
+                  >
+                    {curBotEnabled ? "LIVE" : isNl ? "PAUZE" : "PAUSED"}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3 text-center">
+                  <div className="p-3 rounded-2xl bg-[var(--oc-bg)]/60 border border-[var(--oc-border)]">
+                    <div className="text-[10px] text-[var(--oc-muted)]">
+                      {isNl ? "Win-rate" : "Win-rate"}
+                    </div>
+                    <div className="text-lg font-mono font-bold mt-0.5">
+                      {botStats.winRatePct !== null ? `${botStats.winRatePct}%` : "—"}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-[var(--oc-bg)]/60 border border-[var(--oc-border)]">
+                    <div className="text-[10px] text-[var(--oc-muted)]">
+                      {isNl ? "Wins / Loss" : "Wins / Loss"}
+                    </div>
+                    <div className="text-lg font-mono font-bold mt-0.5">
+                      <span className="text-[#089981]">{botStats.wins}</span>
+                      <span className="text-[var(--oc-muted)]">/</span>
+                      <span className="text-[#f23645]">{botStats.losses}</span>
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-[var(--oc-bg)]/60 border border-[var(--oc-border)]">
+                    <div className="text-[10px] text-[var(--oc-muted)]">
+                      {isNl ? "Gerealiseerd" : "Realized"}
+                    </div>
+                    <div
+                      className={`text-lg font-mono font-bold mt-0.5 ${
+                        botStats.realizedEur >= 0 ? "text-[#089981]" : "text-[#f23645]"
+                      }`}
+                    >
+                      {botStats.realizedEur >= 0 ? "+" : ""}€
+                      {botStats.realizedEur.toFixed(0)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="lg:col-span-7 rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold">
+                    {isNl ? "Live Bot Beslissingslog" : "Live Bot Decision Log"}
+                  </span>
+                  <span className="text-[11px] font-mono text-[var(--oc-muted)]">
+                    {curBotLogs.length} events
+                  </span>
+                </div>
+
+                {curBotLogs.length === 0 ? (
+                  <div className="py-6 text-xs text-[var(--oc-muted)] text-center">
+                    {isNl
+                      ? "Klik op 'Start Bot' of 'Nu Scannen & Handelen' om de eerste marktscan te starten."
+                      : "Click 'Start Bot' or 'Scan & Trade Now' to run the first market scan."}
+                  </div>
+                ) : (
+                  <div className="max-h-[168px] overflow-y-auto divide-y divide-[var(--oc-border)]/60 pr-1">
+                    {curBotLogs.slice(0, 25).map((log) => (
+                      <div
+                        key={log.id}
+                        className="py-1.5 flex items-start justify-between gap-3 text-xs"
+                      >
+                        <div className="flex items-start gap-2 min-w-0">
+                          <span
+                            className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${
+                              log.level === "buy"
+                                ? "bg-[#2962ff]"
+                                : log.level === "win"
+                                ? "bg-[#089981]"
+                                : log.level === "loss"
+                                ? "bg-[#f23645]"
+                                : "bg-[var(--oc-muted)]"
+                            }`}
+                          />
+                          <span className="text-[var(--oc-text)] leading-snug">
+                            {log.message}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-mono text-[var(--oc-muted)] shrink-0">
+                          {new Date(log.timestamp).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Portfolio Omni Score Summary */}
+          {portfolioOmniStats && (
+            <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5 flex flex-wrap items-center justify-between gap-5">
+              <div className="flex items-center gap-4">
+                {(() => {
+                  const c = getOmniScoreColor(portfolioOmniStats.roundedScore);
+                  return (
+                    <div
+                      style={{
+                        borderColor: `${c}55`,
+                        backgroundColor: `${c}16`,
+                        color: c,
+                      }}
+                      className="w-13 h-13 px-3 py-2 rounded-2xl border-2 flex flex-col items-center justify-center shrink-0"
+                    >
+                      <span className="font-mono text-xl font-bold leading-none">
+                        {portfolioOmniStats.avgScore.toFixed(1)}
+                      </span>
+                      <span className="text-[9px] font-mono opacity-80 mt-0.5">
+                        / 10
+                      </span>
+                    </div>
+                  );
+                })()}
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold">
+                      {isNl ? "Portfolio Omni Score" : "Portfolio Omni Score"}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-[#089981]/12 text-[#089981] text-[10px] font-mono font-semibold">
+                      {portfolioOmniStats.buyCount} {isNl ? "Koop" : "Buy"}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-[#f59e0b]/12 text-[#f59e0b] text-[10px] font-mono font-semibold">
+                      {portfolioOmniStats.holdCount} {isNl ? "Houden" : "Hold"}
+                    </span>
+                    {portfolioOmniStats.sellCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#f23645]/12 text-[#f23645] text-[10px] font-mono font-semibold">
+                        {portfolioOmniStats.sellCount} {isNl ? "Verkoop" : "Sell"}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--oc-muted)] mt-0.5">
+                    {isNl
+                      ? "Waardegewogen multi-factor score over alle actieve posities (vs. S&P 500 / STOXX 600)."
+                      : "Value-weighted multi-factor score across all active holdings (vs. S&P 500 / STOXX 600)."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 flex-1 min-w-[260px] max-w-[460px]">
+                {[
+                  {
+                    label: isNl ? "Technisch" : "Technical",
+                    val: portfolioOmniStats.technical,
+                  },
+                  {
+                    label: isNl ? "Fundament." : "Fundament.",
+                    val: portfolioOmniStats.fundamental,
+                  },
+                  { label: "Sentiment", val: portfolioOmniStats.sentiment },
+                  {
+                    label: isNl ? "Stabiliteit" : "Stability",
+                    val: portfolioOmniStats.risk,
+                  },
+                ].map((sub) => {
+                  const c = getOmniScoreColor(Math.round(sub.val));
+                  return (
+                    <div
+                      key={sub.label}
+                      className="px-3 py-2 rounded-2xl bg-[var(--oc-bg)]/60 border border-[var(--oc-border)]"
+                    >
+                      <div className="text-[10px] text-[var(--oc-muted)] truncate">
+                        {sub.label}
+                      </div>
+                      <div
+                        style={{ color: c }}
+                        className="font-mono text-xs font-bold mt-0.5"
+                      >
+                        {sub.val.toFixed(1)}/10
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Portfolio Value History Chart */}
           {activeHoldings.length > 0 && historySeries.length > 1 && (
@@ -1488,404 +3191,8 @@ export const PortfolioPage: React.FC = () => {
               )}
             </div>
           )}
-
-          {/* Add Position Form (Real) OR Paper Trading Order Ticket */}
-          {accountMode === "real" ? (
-            <form
-              onSubmit={handleAdd}
-              className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5 space-y-3"
-            >
-              <div className="text-xs font-semibold text-[var(--oc-muted)] uppercase tracking-wider">
-                {t.addPosition}
-              </div>
-              <div className="grid sm:grid-cols-12 gap-3 items-center">
-                <div className="sm:col-span-5 relative">
-                  <Search className="w-4 h-4 text-[var(--oc-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={symbolQuery}
-                    onChange={(e) => {
-                      setSymbolQuery(e.target.value);
-                      setSelectedName("");
-                    }}
-                    placeholder={t.tickerPlaceholder}
-                    className="w-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-2xl pl-10 pr-4 py-2.5 text-sm font-mono outline-none"
-                  />
-
-                  {searchResults.length > 0 && (
-                    <div className="absolute left-0 right-0 top-12 bg-[var(--oc-surface)] border border-[var(--oc-border)] rounded-2xl shadow-2xl z-50 max-h-56 overflow-y-auto p-1.5">
-                      {searchResults.map((r) => (
-                        <button
-                          key={`${r.symbol}-${r.exchange}`}
-                          type="button"
-                          onClick={() => {
-                            setSymbolQuery(r.symbol);
-                            setSelectedName(r.name);
-                            setSearchResults([]);
-                          }}
-                          className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-[var(--oc-elevated)] text-left text-xs"
-                        >
-                          <span className="font-mono font-semibold">{r.symbol}</span>
-                          <span className="text-[var(--oc-muted)] truncate ml-2">
-                            {r.name}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="sm:col-span-2">
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={quantityInput}
-                    onChange={(e) => setQuantityInput(e.target.value)}
-                    placeholder={t.quantity}
-                    className="w-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-2xl px-4 py-2.5 text-sm font-mono outline-none"
-                  />
-                </div>
-
-                <div className="sm:col-span-3">
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={avgPriceInput}
-                    onChange={(e) => setAvgPriceInput(e.target.value)}
-                    placeholder={t.avgBuyPriceOptional}
-                    className="w-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-2xl px-4 py-2.5 text-sm font-mono outline-none"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <button
-                    type="submit"
-                    disabled={addingBusy}
-                    className="w-full flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-2xl bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] hover:opacity-90 disabled:opacity-50 text-sm font-semibold transition"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>{addingBusy ? "..." : t.open}</span>
-                  </button>
-                </div>
-              </div>
-            </form>
-          ) : (
-            <form
-              onSubmit={handlePaperOrder}
-              className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5 space-y-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-semibold text-[var(--oc-muted)] uppercase tracking-wider">
-                    {isNl ? "Paper Order Uitvoeren" : "Place Paper Order"}
-                  </span>
-                  <div className="flex items-center gap-1 p-0.5 rounded-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPaperSide("BUY");
-                        setPaperError(null);
-                      }}
-                      className={`px-3 py-1 rounded-full font-semibold transition ${
-                        paperSide === "BUY"
-                          ? "bg-[#089981] text-white"
-                          : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
-                      }`}
-                    >
-                      {isNl ? "Koop" : "Buy"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPaperSide("SELL");
-                        setPaperError(null);
-                      }}
-                      className={`px-3 py-1 rounded-full font-semibold transition ${
-                        paperSide === "SELL"
-                          ? "bg-[#f23645] text-white"
-                          : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
-                      }`}
-                    >
-                      {isNl ? "Verkoop" : "Sell"}
-                    </button>
-                  </div>
-                </div>
-
-                {resolvedTicketSym && livePrices[resolvedTicketSym] > 0 && (
-                  <div className="text-xs font-mono px-3 py-1 rounded-full bg-[var(--oc-elevated)] border border-[var(--oc-border)]">
-                    Live {resolvedTicketSym}:{" "}
-                    <strong>
-                      {livePrices[resolvedTicketSym].toFixed(2)}{" "}
-                      {inferAssetCur(resolvedTicketSym)}
-                    </strong>
-                  </div>
-                )}
-              </div>
-
-              <div className="grid sm:grid-cols-12 gap-3 items-center">
-                <div className="sm:col-span-5 relative">
-                  <Search className="w-4 h-4 text-[var(--oc-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={symbolQuery}
-                    onChange={(e) => {
-                      setSymbolQuery(e.target.value);
-                      setSelectedName("");
-                      setPaperError(null);
-                    }}
-                    placeholder={t.tickerPlaceholder}
-                    className="w-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-2xl pl-10 pr-4 py-2.5 text-sm font-mono outline-none"
-                  />
-
-                  {searchResults.length > 0 && (
-                    <div className="absolute left-0 right-0 top-12 bg-[var(--oc-surface)] border border-[var(--oc-border)] rounded-2xl shadow-2xl z-50 max-h-56 overflow-y-auto p-1.5">
-                      {searchResults.map((r) => (
-                        <button
-                          key={`${r.symbol}-${r.exchange}`}
-                          type="button"
-                          onClick={() => {
-                            setSymbolQuery(r.symbol);
-                            setSelectedName(r.name);
-                            setSearchResults([]);
-                            setPaperError(null);
-                          }}
-                          className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-[var(--oc-elevated)] text-left text-xs"
-                        >
-                          <span className="font-mono font-semibold">{r.symbol}</span>
-                          <span className="text-[var(--oc-muted)] truncate ml-2">
-                            {r.name}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="sm:col-span-2">
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={quantityInput}
-                    onChange={(e) => {
-                      setQuantityInput(e.target.value);
-                      setPaperError(null);
-                    }}
-                    placeholder={t.quantity}
-                    className="w-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] focus:border-[var(--oc-accent)] rounded-2xl px-4 py-2.5 text-sm font-mono outline-none"
-                  />
-                </div>
-
-                <div className="sm:col-span-3 flex items-center gap-1.5">
-                  {[0.25, 0.5, 1].map((pct) => (
-                    <button
-                      key={pct}
-                      type="button"
-                      onClick={() => handleQuickPaperSize(pct)}
-                      className="flex-1 py-2.5 rounded-2xl bg-[var(--oc-elevated)] hover:opacity-80 border border-[var(--oc-border)] text-xs font-mono font-medium transition"
-                    >
-                      {pct * 100}%
-                    </button>
-                  ))}
-                </div>
-
-                <div className="sm:col-span-2">
-                  <button
-                    type="submit"
-                    disabled={addingBusy}
-                    className={`w-full flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-2xl text-white hover:opacity-90 disabled:opacity-50 text-sm font-semibold transition ${
-                      paperSide === "BUY" ? "bg-[#089981]" : "bg-[#f23645]"
-                    }`}
-                  >
-                    <span>
-                      {addingBusy
-                        ? "..."
-                        : paperSide === "BUY"
-                        ? isNl
-                          ? "Koop"
-                          : "Buy"
-                        : isNl
-                        ? "Verkoop"
-                        : "Sell"}
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              {paperError && (
-                <div className="text-xs text-[#f23645] bg-[#f23645]/10 border border-[#f23645]/25 rounded-xl px-3.5 py-2">
-                  {paperError}
-                </div>
-              )}
-            </form>
-          )}
-
-          {/* Holdings List */}
-          <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] overflow-hidden">
-            {enriched.length === 0 ? (
-              <div className="p-10 text-center text-sm text-[var(--oc-muted)]">
-                {t.noPositions}
-              </div>
-            ) : (
-              <div className="divide-y divide-[var(--oc-border)]">
-                {enriched.map((item) => {
-                  const isUp = item.pnl >= 0;
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 px-6 py-4 hover:bg-[var(--oc-elevated)]/60 transition"
-                    >
-                      <button
-                        onClick={() => {
-                          setActiveSymbol(item.symbol, item.name);
-                          setActiveView("terminal");
-                        }}
-                        className="flex items-center gap-3 text-left group min-w-[180px]"
-                      >
-                        <div>
-                          <div className="font-mono font-semibold text-sm flex items-center gap-1.5">
-                            {item.symbol}
-                            <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 text-[var(--oc-accent)] transition" />
-                          </div>
-                          <div className="text-xs text-[var(--oc-muted)]">
-                            {item.name}
-                          </div>
-                        </div>
-                      </button>
-
-                      <div className="flex items-center gap-6 sm:gap-10 font-mono text-xs sm:text-sm">
-                        <div>
-                          <div className="text-[11px] text-[var(--oc-muted)]">
-                            {t.quantity}
-                          </div>
-                          <div>{item.quantity}</div>
-                        </div>
-                        <div>
-                          <div className="text-[11px] text-[var(--oc-muted)]">
-                            {t.avgBuyPrice}
-                          </div>
-                          <div>{item.avgPrice.toFixed(2)}</div>
-                        </div>
-                        <div>
-                          <div className="text-[11px] text-[var(--oc-muted)]">
-                            {t.currentPrice}
-                          </div>
-                          <div>{item.curPrice.toFixed(2)}</div>
-                        </div>
-                        <div className="text-right min-w-[90px]">
-                          <div className="text-[11px] text-[var(--oc-muted)]">
-                            {t.positionValue}
-                          </div>
-                          <div className="font-semibold">
-                            {item.value.toFixed(2)}
-                          </div>
-                        </div>
-                        <div className="text-right min-w-[100px]">
-                          <div className="text-[11px] text-[var(--oc-muted)]">
-                            P&L
-                          </div>
-                          <div
-                            className={`flex items-center justify-end gap-1 font-semibold ${
-                              isUp ? "text-[#089981]" : "text-[#f23645]"
-                            }`}
-                          >
-                            {isUp ? (
-                              <TrendingUp className="w-3.5 h-3.5" />
-                            ) : (
-                              <TrendingDown className="w-3.5 h-3.5" />
-                            )}
-                            <span>
-                              {isUp ? "+" : ""}
-                              {item.pnl.toFixed(2)} ({item.pnlPct.toFixed(1)}%)
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {accountMode === "real" ? (
-                        <button
-                          onClick={() => removePortfolioHolding(item.id)}
-                          className="p-2 rounded-full text-[var(--oc-muted)] hover:text-[#f23645] hover:bg-[#f23645]/10 transition"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPaperSide("SELL");
-                            setSymbolQuery(item.symbol);
-                            setSelectedName(item.name);
-                            setQuantityInput(String(item.quantity));
-                            setPaperError(null);
-                          }}
-                          className="px-3 py-1.5 rounded-full bg-[#f23645]/10 text-[#f23645] hover:bg-[#f23645]/20 text-xs font-semibold transition"
-                        >
-                          {isNl ? "Verkoop" : "Sell"}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Paper Trading History */}
-          {accountMode === "paper" && paperHistory.length > 0 && (
-            <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--oc-muted)]">
-                <History className="w-4 h-4" />
-                <span>{isNl ? "Transactiehistorie" : "Order History"}</span>
-              </div>
-              <div className="divide-y divide-[var(--oc-border)]">
-                {paperHistory.slice(0, 15).map((tr) => (
-                  <div
-                    key={tr.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-xs font-mono"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                          tr.side === "BUY"
-                            ? "bg-[#089981]/15 text-[#089981]"
-                            : "bg-[#f23645]/15 text-[#f23645]"
-                        }`}
-                      >
-                        {tr.side === "BUY"
-                          ? isNl
-                            ? "KOOP"
-                            : "BUY"
-                          : isNl
-                          ? "VERKOOP"
-                          : "SELL"}
-                      </span>
-                      <span className="font-semibold">{tr.symbol}</span>
-                      <span className="text-[var(--oc-muted)]">
-                        {tr.quantity} × {tr.price.toFixed(2)} {tr.currency}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-4">
-                      <span className="font-semibold">
-                        €{tr.totalEur.toFixed(2)}
-                      </span>
-                      <span className="text-[11px] text-[var(--oc-muted)]">
-                        {new Date(tr.timestamp).toLocaleString("nl-NL", {
-                          day: "2-digit",
-                          month: "2-digit",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
+      </div>
       </div>
     </div>
   );

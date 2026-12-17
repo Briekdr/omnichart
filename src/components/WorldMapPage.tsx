@@ -306,16 +306,17 @@ export const WorldMapPage: React.FC = () => {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
-        className="flex-1 flex flex-col items-center justify-center p-6 relative overflow-hidden cursor-grab active:cursor-grabbing"
+        className="flex-1 relative overflow-hidden cursor-grab active:cursor-grabbing"
       >
-        <div className="text-xs text-[var(--oc-muted)] mb-2 select-none">
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 text-xs text-[var(--oc-muted)] px-3 py-1 rounded-full bg-[var(--oc-surface)]/80 border border-[var(--oc-border)] pointer-events-none select-none">
           {t.clickCountryHint}
         </div>
 
-        <div className="w-full max-w-[1440px] flex-1 min-h-0 flex items-center justify-center overflow-hidden rounded-3xl">
+        <div className="w-full h-full flex items-center justify-center">
           <svg
             viewBox="0 0 960 480"
-            className="w-full h-full max-h-[76vh] select-none"
+            preserveAspectRatio="xMidYMid meet"
+            className="w-full h-full overflow-visible select-none"
           >
             {mode === "3d" && (
               <circle

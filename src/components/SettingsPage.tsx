@@ -76,6 +76,8 @@ export const SettingsPage: React.FC = () => {
     setLanguage,
     updateChannel,
     setUpdateChannel,
+    homeDockMode,
+    setHomeDockMode,
     aiSettings,
     updateAISettings,
     layout,
@@ -284,6 +286,70 @@ export const SettingsPage: React.FC = () => {
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* Home Dock Layout Mode (Compact vs Extended) */}
+                <div className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <div className="text-sm font-medium">
+                      {language === "nl"
+                        ? "Startscherm-balk"
+                        : language === "de"
+                        ? "Startseiten-Leiste"
+                        : language === "fr"
+                        ? "Barre d'accueil"
+                        : "Home Navigation Bar"}
+                    </div>
+                    <div className="text-xs text-[var(--oc-muted)] mt-0.5 max-w-md leading-relaxed">
+                      {language === "nl"
+                        ? "Kies tussen een rustig compact menu of alle snelkoppelingen direct naast elkaar."
+                        : language === "de"
+                        ? "Wählen Sie zwischen einem ruhigen kompakten Menü oder allen Verknüpfungen nebeneinander."
+                        : language === "fr"
+                        ? "Choisissez entre un menu compact épuré ou tous les raccourcis côte à côte."
+                        : "Choose between a clean compact menu or all shortcuts side by side."}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)] text-xs">
+                    {(
+                      [
+                        {
+                          id: "compact",
+                          label:
+                            language === "de"
+                              ? "Kompakt"
+                              : "Compact",
+                        },
+                        {
+                          id: "extended",
+                          label:
+                            language === "nl"
+                              ? "Uitgebreid"
+                              : language === "de"
+                              ? "Erweitert"
+                              : language === "fr"
+                              ? "Étendu"
+                              : "Extended",
+                        },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setHomeDockMode(opt.id);
+                          triggerSaved();
+                        }}
+                        className={`px-3.5 py-1.5 rounded-full font-medium transition ${
+                          homeDockMode === opt.id
+                            ? "bg-[var(--oc-accent)] text-[var(--oc-accent-fg)] font-semibold"
+                            : "text-[var(--oc-muted)] hover:text-[var(--oc-text)]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 

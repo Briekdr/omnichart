@@ -6,6 +6,8 @@ import {
   Bot,
   Briefcase,
   Calendar,
+  ChevronDown,
+  Compass,
   ExternalLink,
   Flame,
   Globe,
@@ -13,8 +15,10 @@ import {
   Maximize2,
   Newspaper,
   Radar,
+  RefreshCw,
   Search,
   Settings,
+  TrendingUp,
 } from "lucide-react";
 import { useTerminalStore } from "../store/useTerminalStore";
 import {
@@ -30,6 +34,12 @@ import {
 import { NewsItem, SentimentData } from "../types/market";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { formatNewsTime, TRANSLATIONS } from "../utils/i18n";
+import {
+  BuyPotentialItem,
+  fetchBuyPotentials,
+  loadCachedBuyPotentials,
+} from "../services/buyPotentials";
+import { getOmniScoreColor } from "../utils/omniScore";
 import { OmniChartLogo } from "./OmniChartLogo";
 
 const MACRO_EVENTS = [
@@ -58,6 +68,7 @@ const LiveClock: React.FC = () => {
 export const HomeScreen: React.FC = () => {
   const {
     language,
+    homeDockMode,
     watchlist,
     portfolio,
     alerts,
@@ -88,8 +99,51 @@ export const HomeScreen: React.FC = () => {
     "all" | "crypto" | "stocks" | "forex" | "commodities"
   >("all");
   const [feedTab, setFeedTab] = useState<"news" | "macro">("news");
+  const [showExploreMenu, setShowExploreMenu] = useState(false);
   const [calendarEvents, setCalendarEvents] = useState<PersonalCalendarEvent[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
+  const [buyPotentials, setBuyPotentials] = useState<BuyPotentialItem[]>(
+    () => loadCachedBuyPotentials() ?? []
+  );
+  const [buyPotentialsBusy, setBuyPotentialsBusy] = useState(false);
+
+  const loadTopPotentials = async (force = false) => {
+    setBuyPotentialsBusy(true);
+    try {
+      const items = await fetchBuyPotentials(
+        watchlist.map((w) => w.symbol),
+        language === "nl" ? "nl" : "en",
+        force
+      );
+      setBuyPotentials(items);
+    } finally {
+      setBuyPotentialsBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    const cached = loadCachedBuyPotentials();
+    if (cached && cached.length > 0) {
+      setBuyPotentials(cached);
+      return;
+    }
+    setBuyPotentialsBusy(true);
+    fetchBuyPotentials(
+      watchlist.map((w) => w.symbol),
+      language === "nl" ? "nl" : "en",
+      false
+    )
+      .then((items) => {
+        if (active) setBuyPotentials(items);
+      })
+      .finally(() => {
+        if (active) setBuyPotentialsBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [language]);
 
   useEffect(() => {
     if (feedTab !== "macro") return;
@@ -324,14 +378,14 @@ export const HomeScreen: React.FC = () => {
                 )}
             </form>
 
-            {/* Single Clean Action Dock */}
-            <div className="oc-enter oc-delay-2 relative z-10 inline-flex flex-wrap items-center justify-center gap-1.5 p-1.5 rounded-full bg-[var(--oc-surface)] border border-[var(--oc-border)] shadow-sm">
+            {/* Clean Minimal Action Dock */}
+            <div className="oc-enter oc-delay-2 relative z-20 inline-flex flex-wrap items-center justify-center gap-1 p-1.5 rounded-full bg-[var(--oc-surface)] border border-[var(--oc-border)] shadow-sm">
               <button
                 onClick={(e) => {
                   const r = e.currentTarget.getBoundingClientRect();
                   openPortfolio({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
                 }}
-                className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition"
+                className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition active:scale-[0.97]"
               >
                 <Briefcase className="w-4 h-4 text-[var(--oc-accent)]" />
                 <span>{t.portfolio}</span>
@@ -344,7 +398,7 @@ export const HomeScreen: React.FC = () => {
 
               <button
                 onClick={openWatchlist}
-                className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition"
+                className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition active:scale-[0.97]"
               >
                 <List className="w-4 h-4 text-[var(--oc-accent)]" />
                 <span>{t.watchlistTitle}</span>
@@ -353,58 +407,252 @@ export const HomeScreen: React.FC = () => {
                 </span>
               </button>
 
-              <button
-                onClick={openWorldMap}
-                className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition"
-              >
-                <Globe className="w-4 h-4 text-[var(--oc-accent)]" />
-                <span>{t.worldMap}</span>
-              </button>
+              {homeDockMode === "extended" ? (
+                <>
+                  <button
+                    onClick={openWorldMap}
+                    className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition active:scale-[0.97]"
+                  >
+                    <Globe className="w-4 h-4 text-[var(--oc-accent)]" />
+                    <span>{t.worldMap}</span>
+                  </button>
 
-              <button
-                onClick={openCompare}
-                className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition"
-              >
-                <ArrowLeftRight className="w-4 h-4 text-[var(--oc-accent)]" />
-                <span>{language === "nl" ? "Vergelijken" : "Compare"}</span>
-              </button>
+                  <button
+                    onClick={openCompare}
+                    className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition active:scale-[0.97]"
+                  >
+                    <ArrowLeftRight className="w-4 h-4 text-[var(--oc-accent)]" />
+                    <span>
+                      {language === "nl"
+                        ? "Vergelijken"
+                        : language === "de"
+                        ? "Vergleichen"
+                        : language === "fr"
+                        ? "Comparer"
+                        : "Compare"}
+                    </span>
+                  </button>
 
-              <button
-                onClick={openRadar}
-                className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition"
-              >
-                <Radar className="w-4 h-4 text-[#f59e0b]" />
-                <span>{language === "nl" ? "Marktradar" : "Radar"}</span>
-              </button>
+                  <button
+                    onClick={openRadar}
+                    className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition active:scale-[0.97]"
+                  >
+                    <Radar className="w-4 h-4 text-[#f59e0b]" />
+                    <span>
+                      {language === "nl"
+                        ? "Marktradar"
+                        : language === "de"
+                        ? "Marktradar"
+                        : "Radar"}
+                    </span>
+                  </button>
 
-              <button
-                onClick={() => openToolInTerminal("alerts")}
-                className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition"
-              >
-                <Bell className="w-4 h-4 text-[#089981]" />
-                <span>{t.alerts}</span>
-                {activeAlertsCount > 0 && (
-                  <span className="text-xs font-mono text-[var(--oc-muted)]">
-                    {activeAlertsCount}
-                  </span>
-                )}
-              </button>
+                  <button
+                    onClick={() => openToolInTerminal("alerts")}
+                    className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition active:scale-[0.97]"
+                  >
+                    <Bell className="w-4 h-4 text-[#089981]" />
+                    <span>{t.alerts}</span>
+                    {activeAlertsCount > 0 && (
+                      <span className="text-xs font-mono text-[var(--oc-muted)]">
+                        {activeAlertsCount}
+                      </span>
+                    )}
+                  </button>
 
-              <button
-                onClick={() => openToolInTerminal("news")}
-                className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition"
-              >
-                <Flame className="w-4 h-4 text-[#f59e0b]" />
-                <span>
-                  {sentiment ? `${sentiment.value}/100` : t.sentiment}
-                </span>
-              </button>
+                  <button
+                    onClick={() => openToolInTerminal("news")}
+                    className="flex items-center gap-2 px-4 py-2 rounded-full hover:bg-[var(--oc-elevated)] text-sm font-medium transition active:scale-[0.97]"
+                  >
+                    <Flame className="w-4 h-4 text-[#f59e0b]" />
+                    <span>
+                      {sentiment ? `${sentiment.value}/100` : t.sentiment}
+                    </span>
+                  </button>
+                </>
+              ) : (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowExploreMenu((v) => !v)}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition active:scale-[0.97] ${
+                      showExploreMenu
+                        ? "bg-[var(--oc-elevated)] text-[var(--oc-text)]"
+                        : "hover:bg-[var(--oc-elevated)]"
+                    }`}
+                  >
+                    <Compass className="w-4 h-4 text-[#f59e0b]" />
+                    <span>
+                      {language === "nl"
+                        ? "Verkennen"
+                        : language === "de"
+                        ? "Entdecken"
+                        : language === "fr"
+                        ? "Explorer"
+                        : "Explore"}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-[var(--oc-muted)] transition-transform duration-200 ${
+                        showExploreMenu ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
 
-              <div className="w-[1px] h-5 bg-[var(--oc-border)] mx-1.5" />
+                  {showExploreMenu && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-40"
+                        onClick={() => setShowExploreMenu(false)}
+                      />
+                      <div className="absolute left-1/2 -translate-x-1/2 top-12 w-80 rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] shadow-[0_24px_64px_rgba(0,0,0,0.85)] z-50 p-2 text-left space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowExploreMenu(false);
+                            openRadar();
+                          }}
+                          className="group w-full flex items-center gap-3 px-2.5 py-2 rounded-2xl hover:bg-[var(--oc-elevated)] text-left transition"
+                        >
+                          <div className="w-8 h-8 rounded-xl bg-[#f59e0b]/12 flex items-center justify-center shrink-0">
+                            <Radar className="w-4 h-4 text-[#f59e0b]" />
+                          </div>
+                          <div className="min-w-0 flex-1 text-left">
+                            <div className="text-xs font-semibold text-[var(--oc-text)]">
+                              {language === "nl"
+                                ? "Marktradar & Screener"
+                                : language === "de"
+                                ? "Marktradar & Screener"
+                                : language === "fr"
+                                ? "Radar & Screener"
+                                : "Market Radar & Screener"}
+                            </div>
+                            <div className="text-[11px] text-[var(--oc-muted)] truncate">
+                              {language === "nl"
+                                ? "Stijgers, dalers, heatmap & filters"
+                                : language === "de"
+                                ? "Gewinner, Verlierer, Heatmap & Filter"
+                                : language === "fr"
+                                ? "Hausses, baisses, heatmap & filtres"
+                                : "Movers, heatmap & live filters"}
+                            </div>
+                          </div>
+                          <ArrowRight className="w-3.5 h-3.5 text-[var(--oc-muted)] opacity-0 group-hover:opacity-100 transition shrink-0" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowExploreMenu(false);
+                            openCompare();
+                          }}
+                          className="group w-full flex items-center gap-3 px-2.5 py-2 rounded-2xl hover:bg-[var(--oc-elevated)] text-left transition"
+                        >
+                          <div className="w-8 h-8 rounded-xl bg-[var(--oc-accent)]/12 flex items-center justify-center shrink-0">
+                            <ArrowLeftRight className="w-4 h-4 text-[var(--oc-accent)]" />
+                          </div>
+                          <div className="min-w-0 flex-1 text-left">
+                            <div className="text-xs font-semibold text-[var(--oc-text)]">
+                              {language === "nl"
+                                ? "Side-by-Side Vergelijken"
+                                : language === "de"
+                                ? "Direktvergleich"
+                                : language === "fr"
+                                ? "Comparaison côte à côte"
+                                : "Side-by-Side Compare"}
+                            </div>
+                            <div className="text-[11px] text-[var(--oc-muted)] truncate">
+                              {language === "nl"
+                                ? "2–4 aandelen of indexen naast elkaar"
+                                : language === "de"
+                                ? "2–4 Aktien oder Indizes vergleichen"
+                                : language === "fr"
+                                ? "Comparer 2 à 4 actions ou indices"
+                                : "Compare 2–4 stocks or indices"}
+                            </div>
+                          </div>
+                          <ArrowRight className="w-3.5 h-3.5 text-[var(--oc-muted)] opacity-0 group-hover:opacity-100 transition shrink-0" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowExploreMenu(false);
+                            openWorldMap();
+                          }}
+                          className="group w-full flex items-center gap-3 px-2.5 py-2 rounded-2xl hover:bg-[var(--oc-elevated)] text-left transition"
+                        >
+                          <div className="w-8 h-8 rounded-xl bg-[var(--oc-accent)]/12 flex items-center justify-center shrink-0">
+                            <Globe className="w-4 h-4 text-[var(--oc-accent)]" />
+                          </div>
+                          <div className="min-w-0 flex-1 text-left">
+                            <div className="text-xs font-semibold text-[var(--oc-text)]">
+                              {t.worldMap}
+                            </div>
+                            <div className="text-[11px] text-[var(--oc-muted)] truncate">
+                              {language === "nl"
+                                ? "Landendashboards & wereldindexen"
+                                : language === "de"
+                                ? "Länder-Dashboards & Weltindizes"
+                                : language === "fr"
+                                ? "Tableaux par pays & indices"
+                                : "Country dashboards & indices"}
+                            </div>
+                          </div>
+                          <ArrowRight className="w-3.5 h-3.5 text-[var(--oc-muted)] opacity-0 group-hover:opacity-100 transition shrink-0" />
+                        </button>
+
+                        <div className="h-[1px] bg-[var(--oc-border)] my-1.5 mx-2" />
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowExploreMenu(false);
+                            openToolInTerminal("alerts");
+                          }}
+                          className="w-full flex items-center justify-between px-2.5 py-2 rounded-2xl hover:bg-[var(--oc-elevated)] text-left transition"
+                        >
+                          <span className="flex items-center gap-3 text-xs font-medium text-[var(--oc-text)]">
+                            <span className="w-7 h-7 rounded-lg bg-[#089981]/12 flex items-center justify-center shrink-0">
+                              <Bell className="w-3.5 h-3.5 text-[#089981]" />
+                            </span>
+                            <span>{t.alerts}</span>
+                          </span>
+                          {activeAlertsCount > 0 && (
+                            <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-[var(--oc-elevated)] text-[var(--oc-muted)]">
+                              {activeAlertsCount}
+                            </span>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowExploreMenu(false);
+                            openToolInTerminal("news");
+                          }}
+                          className="w-full flex items-center justify-between px-2.5 py-2 rounded-2xl hover:bg-[var(--oc-elevated)] text-left transition"
+                        >
+                          <span className="flex items-center gap-3 text-xs font-medium text-[var(--oc-text)]">
+                            <span className="w-7 h-7 rounded-lg bg-[#f59e0b]/12 flex items-center justify-center shrink-0">
+                              <Flame className="w-3.5 h-3.5 text-[#f59e0b]" />
+                            </span>
+                            <span>{t.sentiment}</span>
+                          </span>
+                          <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-[var(--oc-elevated)] text-[var(--oc-muted)]">
+                            {sentiment ? `${sentiment.value}/100` : "—"}
+                          </span>
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="w-[1px] h-5 bg-[var(--oc-border)] mx-1" />
 
               <button
                 onClick={openOmniAI}
-                className="flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--oc-accent)]/15 hover:bg-[var(--oc-accent)]/25 border border-[var(--oc-accent)]/35 text-[var(--oc-text)] text-sm font-medium transition"
+                className="flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--oc-accent)]/15 hover:bg-[var(--oc-accent)]/25 border border-[var(--oc-accent)]/35 text-[var(--oc-text)] text-sm font-medium transition active:scale-[0.97]"
               >
                 <Bot className="w-4 h-4 text-[var(--oc-accent)]" />
                 <span>Omni AI</span>
@@ -649,6 +897,109 @@ export const HomeScreen: React.FC = () => {
                 </div>
               )}
             </div>
+          </section>
+
+          {/* Buy-Potentials: Top Omni Score Stocks (Danelfin-style) */}
+          <section className="relative z-10 rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <TrendingUp className="w-4 h-4 text-[#089981]" />
+                <h2 className="text-sm font-semibold">
+                  {language === "nl" ? "Buy-Potentials" : "Buy-Potentials"}
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#089981]/12 text-[#089981] text-[11px] font-medium">
+                  {language === "nl" ? "Hoogste Omni Scores" : "Top Omni Scores"}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={buyPotentialsBusy}
+                onClick={() => loadTopPotentials(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--oc-elevated)] hover:opacity-90 border border-[var(--oc-border)] text-[11px] text-[var(--oc-muted)] hover:text-[var(--oc-text)] transition disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`w-3 h-3 ${buyPotentialsBusy ? "animate-spin" : ""}`}
+                />
+                <span>{language === "nl" ? "Ververs" : "Refresh"}</span>
+              </button>
+            </div>
+
+            {buyPotentials.length === 0 ? (
+              <div className="py-6 text-xs text-[var(--oc-muted)] text-center">
+                {buyPotentialsBusy
+                  ? language === "nl"
+                    ? "Markt scannen op hoogste Omni Scores..."
+                    : "Scanning market for top Omni Scores..."
+                  : language === "nl"
+                  ? "Klik op Ververs om de hoogste Omni Scores te laden."
+                  : "Click Refresh to load top Omni Scores."}
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {buyPotentials.map((item) => {
+                  const scoreColor = getOmniScoreColor(item.score);
+                  const isUp = item.changePercent >= 0;
+                  return (
+                    <button
+                      key={item.symbol}
+                      type="button"
+                      onClick={() => openCompanyDashboard(item.symbol, item.name)}
+                      className="group p-3.5 rounded-2xl bg-[var(--oc-bg)]/55 hover:bg-[var(--oc-elevated)] border border-[var(--oc-border)]/70 hover:border-[var(--oc-accent)]/40 transition text-left space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-semibold text-xs group-hover:text-[var(--oc-accent)] transition">
+                              {item.symbol}
+                            </span>
+                            <span
+                              style={{
+                                backgroundColor: `${scoreColor}1a`,
+                                color: scoreColor,
+                              }}
+                              className="px-1.5 py-0.5 rounded-md font-mono text-[10px] font-bold leading-none"
+                            >
+                              {item.score}/10
+                            </span>
+                            <span
+                              style={{ color: scoreColor }}
+                              className="text-[10px] font-medium truncate"
+                            >
+                              {item.ratingLabel}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[var(--oc-muted)] truncate mt-0.5">
+                            {item.name}
+                          </div>
+                        </div>
+
+                        <div className="text-right font-mono shrink-0">
+                          <div className="text-xs font-semibold">
+                            {item.price.toFixed(2)} {item.currency}
+                          </div>
+                          <div
+                            className={`text-[10px] ${
+                              isUp ? "text-[#089981]" : "text-[#f23645]"
+                            }`}
+                          >
+                            {isUp ? "+" : ""}
+                            {item.changePercent.toFixed(2)}%
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between text-[10px] font-mono text-[var(--oc-muted)] pt-1 border-t border-[var(--oc-border)]/50">
+                        <span className="truncate">{item.topSignal}</span>
+                        <span className="shrink-0 ml-2">
+                          T:{item.techScore} F:{item.fundScore} S:{item.sentScore}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </section>
         </div>
       </main>

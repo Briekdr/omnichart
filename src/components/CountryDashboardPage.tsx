@@ -8,9 +8,11 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Coins,
   ExternalLink,
   Globe,
   GripVertical,
+  MapPin,
   Newspaper,
   Pencil,
   Plus,
@@ -30,6 +32,7 @@ import {
   CompanyOverview,
   CountryDashboardData,
   fetchCandles,
+  fetchCeoInfo,
   fetchCompanyOverview,
   fetchCountryDashboard,
   fetchNews,
@@ -536,110 +539,153 @@ export const CountryDashboardPage: React.FC = () => {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2.5 flex-wrap text-xs text-[var(--oc-muted)]">
+                <div className="flex items-center gap-2 flex-wrap pt-1">
                   {countryData?.region && (
-                    <span className="inline-flex items-center gap-1">
-                      <Globe className="w-3 h-3" />
-                      {countryData.region}
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)] text-[11px] text-[var(--oc-muted)]">
+                      <Globe className="w-3 h-3 text-[var(--oc-accent)]" />
+                      <span className="text-[var(--oc-text)] font-medium">
+                        {countryData.region}
+                      </span>
                     </span>
                   )}
                   {countryData?.capital && (
-                    <>
-                      <span>•</span>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)] text-[11px] text-[var(--oc-muted)]">
+                      <MapPin className="w-3 h-3 text-[var(--oc-accent)]" />
                       <span>
                         {isNl ? "Hoofdstad:" : "Capital:"}{" "}
-                        <span className="text-[var(--oc-text)]">
+                        <span className="text-[var(--oc-text)] font-medium">
                           {countryData.capital}
                         </span>
                       </span>
-                    </>
+                    </span>
                   )}
                   {countryData?.population ? (
-                    <>
-                      <span>•</span>
-                      <span className="inline-flex items-center gap-1">
-                        <Users className="w-3 h-3" />
-                        {(countryData.population / 1_000_000).toFixed(2)}M
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)] text-[11px] text-[var(--oc-muted)]">
+                      <Users className="w-3 h-3 text-[#089981]" />
+                      <span>
+                        {isNl ? "Inwoners:" : "Pop:"}{" "}
+                        <span className="text-[var(--oc-text)] font-mono font-medium">
+                          {(countryData.population / 1_000_000).toFixed(1)}M
+                        </span>
                       </span>
-                    </>
+                    </span>
                   ) : null}
                   {countryData?.currency_code && (
-                    <>
-                      <span>•</span>
-                      <span className="font-mono">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--oc-bg)] border border-[var(--oc-border)] text-[11px] text-[var(--oc-muted)]">
+                      <Coins className="w-3 h-3 text-[#f59e0b]" />
+                      <span className="font-mono text-[var(--oc-text)] font-medium">
                         {countryData.currency_code}
-                        {countryData.currency_name
-                          ? ` (${countryData.currency_name})`
-                          : ""}
                       </span>
-                    </>
+                      {countryData.currency_name && (
+                        <span className="hidden sm:inline">
+                          ({countryData.currency_name})
+                        </span>
+                      )}
+                    </span>
                   )}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const wikiQuery = countryData?.name || displayName;
+                      const info = await fetchCeoInfo(wikiQuery);
+                      if (info.url) {
+                        openArticleReader({
+                          title: `${displayName} — Wikipedia`,
+                          link: info.url,
+                          source: "Wikipedia",
+                        });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--oc-elevated)] hover:border-[var(--oc-accent)] border border-[var(--oc-border)] text-[11px] text-[var(--oc-text)] transition cursor-pointer"
+                  >
+                    <span>Wikipedia</span>
+                    <ExternalLink className="w-2.5 h-2.5 text-[var(--oc-muted)]" />
+                  </button>
                 </div>
               </div>
             </div>
 
-            {/* Centered Stretched Today Live Pill */}
-            {indexOverview && (
-              <div
-                className={`lg:mx-auto px-6 py-3 rounded-2xl border flex items-center justify-between gap-6 min-w-[240px] shrink-0 ${
-                  isUp
-                    ? "bg-[#089981]/10 border-[#089981]/30"
-                    : "bg-[#f23645]/10 border-[#f23645]/30"
-                }`}
-              >
-                <div className="space-y-0.5">
-                  <div className="text-[11px] font-medium text-[var(--oc-muted)] flex items-center gap-1.5">
-                    <span
-                      className={`w-2 h-2 rounded-full animate-pulse ${
-                        isUp ? "bg-[#089981]" : "bg-[#f23645]"
-                      }`}
-                    />
-                    <span>{isNl ? "Vandaag" : "Today"}</span>
-                  </div>
-                  {indexOverview.previous_close > 0 && (
-                    <div className="text-xs font-mono text-[var(--oc-muted)]">
-                      {displayDelta >= 0 ? "+" : ""}
-                      {displayDelta.toFixed(2)} {indexOverview.currency}
-                    </div>
-                  )}
-                </div>
-                <div
-                  className={`text-xl font-mono font-bold tracking-tight ${
-                    isUp ? "text-[#089981]" : "text-[#f23645]"
-                  }`}
-                >
-                  {isUp ? "+" : ""}
-                  {displayPct.toFixed(2)}%
-                </div>
-              </div>
-            )}
-
-            {/* Index Multi-Period Returns */}
-            {perfPeriods.filter((p) => !p.isLive).length > 0 && (
-              <div className="flex items-center gap-2 flex-wrap shrink-0">
-                {perfPeriods
-                  .filter((p) => !p.isLive)
-                  .map((p) => {
-                    const pos = p.val >= 0;
-                    return (
-                      <div
-                        key={p.label}
-                        className="px-3.5 py-2 rounded-2xl bg-[var(--oc-bg)] border border-[var(--oc-border)] text-center min-w-[74px]"
-                      >
-                        <div className="text-[10px] text-[var(--oc-muted)] font-mono">
-                          {p.label}
-                        </div>
-                        <div
-                          className={`text-xs font-mono font-semibold mt-0.5 ${
-                            pos ? "text-[#089981]" : "text-[#f23645]"
+            {/* Unified Live Performance Strip (Today + Sparkline + 1W/1M/3M/1Y) */}
+            {(indexOverview || perfPeriods.filter((p) => !p.isLive).length > 0) && (
+              <div className="rounded-2xl bg-[var(--oc-elevated)] border border-[var(--oc-border)] overflow-hidden flex flex-col sm:flex-row items-stretch shrink-0">
+                {indexOverview && (
+                  <div
+                    className="px-5 py-3 flex items-center gap-4 min-w-[245px]"
+                    style={{
+                      backgroundImage: isUp
+                        ? "linear-gradient(135deg, rgba(8, 153, 129, 0.14), transparent 75%)"
+                        : "linear-gradient(135deg, rgba(242, 54, 69, 0.14), transparent 75%)",
+                    }}
+                  >
+                    <div className="space-y-0.5">
+                      <div className="text-[11px] font-medium text-[var(--oc-muted)] flex items-center gap-1.5">
+                        <span
+                          className={`w-2 h-2 rounded-full animate-pulse ${
+                            isUp ? "bg-[#089981]" : "bg-[#f23645]"
                           }`}
-                        >
-                          {pos ? "+" : ""}
-                          {p.val.toFixed(1)}%
-                        </div>
+                        />
+                        <span>{isNl ? "Vandaag" : "Today"}</span>
                       </div>
-                    );
-                  })}
+                      <div
+                        className={`text-xl font-mono font-bold tracking-tight leading-none ${
+                          isUp ? "text-[#089981]" : "text-[#f23645]"
+                        }`}
+                      >
+                        {isUp ? "+" : ""}
+                        {displayPct.toFixed(2)}%
+                      </div>
+                      {indexOverview.previous_close > 0 && (
+                        <div className="text-[11px] font-mono text-[var(--oc-muted)]">
+                          {displayDelta >= 0 ? "+" : ""}
+                          {displayDelta.toFixed(2)} {indexOverview.currency}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="ml-auto shrink-0">
+                      <MiniSparkline
+                        data={candles.slice(-24).map((c) => c.close)}
+                        positive={isUp}
+                        width={68}
+                        height={28}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {perfPeriods.filter((p) => !p.isLive).length > 0 && (
+                  <div
+                    className={`flex items-center divide-x divide-[var(--oc-border)] ${
+                      indexOverview
+                        ? "border-t sm:border-t-0 sm:border-l border-[var(--oc-border)]"
+                        : ""
+                    }`}
+                  >
+                    {perfPeriods
+                      .filter((p) => !p.isLive)
+                      .map((p) => {
+                        const pos = p.val >= 0;
+                        return (
+                          <div
+                            key={p.label}
+                            className="px-3.5 py-3 text-center min-w-[66px] flex flex-col justify-center"
+                          >
+                            <div className="text-[10px] text-[var(--oc-muted)] font-mono">
+                              {p.label}
+                            </div>
+                            <div
+                              className={`text-xs font-mono font-semibold mt-0.5 ${
+                                pos ? "text-[#089981]" : "text-[#f23645]"
+                              }`}
+                            >
+                              {pos ? "+" : ""}
+                              {p.val.toFixed(1)}%
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
               </div>
             )}
           </section>

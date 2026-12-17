@@ -197,6 +197,16 @@ fn build_client() -> Result<reqwest::Client, String> {
     Ok(SHARED_HTTP_CLIENT.get().cloned().unwrap_or(built))
 }
 
+fn normalize_yahoo_symbol(raw: &str) -> String {
+    let s = raw.trim().to_uppercase();
+    if s.ends_with(".A") || s.ends_with(".B") {
+        let prefix = &s[..s.len() - 2];
+        let cls = &s[s.len() - 1..];
+        return format!("{}-{}", prefix, cls);
+    }
+    s
+}
+
 #[tauri::command]
 async fn fetch_yahoo_candles(
     symbol: String,
@@ -204,7 +214,8 @@ async fn fetch_yahoo_candles(
     range: String,
 ) -> Result<Vec<Candle>, String> {
     let client = build_client()?;
-    let encoded_symbol = symbol.replace('^', "%5E");
+    let norm = normalize_yahoo_symbol(&symbol);
+    let encoded_symbol = norm.replace('^', "%5E");
     let url = format!(
         "https://query1.finance.yahoo.com/v8/finance/chart/{}?interval={}&range={}",
         encoded_symbol, interval, range
@@ -912,7 +923,7 @@ fn open_external_url(url: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn fetch_company_overview(symbol: String) -> Result<CompanyOverview, String> {
-    let clean = symbol.trim().to_uppercase();
+    let clean = normalize_yahoo_symbol(&symbol);
     let client = build_client()?;
 
     // Handle Binance crypto pairs directly
@@ -1367,7 +1378,7 @@ async fn fetch_yahoo_cookie_and_crumb(client: &reqwest::Client) -> Result<(Strin
 
 #[tauri::command]
 async fn fetch_company_financials(symbol: String) -> Result<CompanyFinancials, String> {
-    let clean = symbol.trim().to_uppercase();
+    let clean = normalize_yahoo_symbol(&symbol);
     if clean.ends_with("USDT")
         || clean.ends_with("USDC")
         || clean.ends_with("BUSD")
@@ -1747,7 +1758,7 @@ async fn fetch_country_dashboard(iso_numeric: String) -> Result<CountryDashboard
             }
             client
                 .get(&rest_url)
-                .timeout(std::time::Duration::from_secs(3))
+                .timeout(std::time::Duration::from_secs(5))
                 .send()
                 .await
                 .ok()
@@ -1899,7 +1910,7 @@ async fn fetch_country_dashboard(iso_numeric: String) -> Result<CountryDashboard
         top_companies,
     };
 
-    if !result.top_companies.is_empty() || !result.name.is_empty() {
+    if !result.name.is_empty() {
         let mut w = country_cache_lock().write().await;
         w.insert(clean_iso, (std::time::Instant::now(), result.clone()));
     }
@@ -1909,7 +1920,7 @@ async fn fetch_country_dashboard(iso_numeric: String) -> Result<CountryDashboard
 
 #[tauri::command]
 async fn fetch_company_insights(symbol: String) -> Result<CompanyInsights, String> {
-    let clean = symbol.trim().to_uppercase();
+    let clean = normalize_yahoo_symbol(&symbol);
     if clean.ends_with("USDT")
         || clean.ends_with("USDC")
         || clean.ends_with("BUSD")
@@ -2234,6 +2245,65 @@ async fn fetch_article_content(url: String) -> Result<ArticleContent, String> {
     }
 
     let client = build_client()?;
+
+    // Fast & spotless Wikipedia plain-text extraction via official MediaWiki Extracts API
+    if let Some(wiki_idx) = clean_url.find("wikipedia.org/wiki/") {
+        let host = clean_url
+            .split("://")
+            .nth(1)
+            .and_then(|s| s.split('/').next())
+            .unwrap_or("en.wikipedia.org")
+            .to_string();
+        let slug = &clean_url[wiki_idx + "wikipedia.org/wiki/".len()..];
+        let slug_clean = slug.split('#').next().unwrap_or(slug).split('?').next().unwrap_or(slug);
+        if !slug_clean.is_empty() {
+            let api_url = format!(
+                "https://{}/w/api.php?action=query&prop=extracts|pageimages&exchars=9000&explaintext=true&exsectionformat=plain&piprop=original|thumbnail&pithumbsize=900&redirects=1&titles={}&format=json",
+                host, slug_clean
+            );
+            if let Ok(resp) = client.get(&api_url).send().await {
+                if let Ok(json) = resp.json::<serde_json::Value>().await {
+                    if let Some(pages) = json.pointer("/query/pages").and_then(|v| v.as_object()) {
+                        if let Some((_, page)) = pages.iter().next() {
+                            let title = page
+                                .get("title")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("Wikipedia")
+                                .to_string();
+                            let image_url = page
+                                .pointer("/thumbnail/source")
+                                .or_else(|| page.pointer("/original/source"))
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let extract = page
+                                .get("extract")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("");
+                            let paragraphs: Vec<String> = extract
+                                .split('\n')
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| s.len() >= 30)
+                                .take(24)
+                                .collect();
+                            if !paragraphs.is_empty() {
+                                return Ok(ArticleContent {
+                                    url: clean_url,
+                                    domain: host.to_string(),
+                                    title: format!("{} - Wikipedia", title),
+                                    site_name: "Wikipedia".to_string(),
+                                    description: paragraphs.first().cloned().unwrap_or_default(),
+                                    image_url,
+                                    paragraphs,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let resp = client
         .get(&clean_url)
         .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")

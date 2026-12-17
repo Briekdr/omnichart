@@ -23,6 +23,7 @@ import { Language } from "../utils/i18n";
 export type RightPanelTab = "watchlist" | "news" | "alerts" | "ai";
 export type ActiveView = "home" | "terminal" | "settings" | "portfolio" | "worldmap" | "watchlist" | "company" | "country" | "omni-ai" | "compare" | "radar";
 export type UpdateChannel = "main" | "beta";
+export type HomeDockMode = "compact" | "extended";
 
 export interface PaperTrade {
   id: string;
@@ -137,6 +138,7 @@ interface TerminalState {
   theme: ThemeId;
   language: Language;
   updateChannel: UpdateChannel;
+  homeDockMode: HomeDockMode;
   layout: LayoutMode;
   panes: ChartPaneConfig[];
   activePaneId: string;
@@ -147,6 +149,116 @@ interface TerminalState {
   paperCashEur: number;
   paperHoldings: PortfolioHolding[];
   paperHistory: PaperTrade[];
+  botEnabled: boolean;
+  botRiskMode: "safe" | "balanced" | "aggressive";
+  botScanning: boolean;
+  botLastScanAt: number | null;
+  botCashEur: number;
+  botHoldings: Array<
+    PortfolioHolding & {
+      currency: string;
+      highWaterPrice: number;
+      stopLossPct: number;
+      takeProfitPct: number;
+      entryScore: number;
+      entryReason: string;
+      openedAt: number;
+    }
+  >;
+  botHistory: Array<
+    PaperTrade & {
+      realizedPnlEur?: number;
+      realizedPnlPct?: number;
+      reason: string;
+      score: number;
+    }
+  >;
+  botLogs: Array<{
+    id: string;
+    timestamp: number;
+    level: "info" | "buy" | "win" | "loss" | "skip";
+    symbol?: string;
+    message: string;
+  }>;
+  dayBotEnabled: boolean;
+  dayBotScanning: boolean;
+  dayBotLastScanAt: number | null;
+  dayBotCashEur: number;
+  dayBotHoldings: Array<
+    PortfolioHolding & {
+      currency: string;
+      highWaterPrice: number;
+      stopLossPct: number;
+      takeProfitPct: number;
+      entryScore: number;
+      entryReason: string;
+      openedAt: number;
+    }
+  >;
+  dayBotHistory: Array<
+    PaperTrade & {
+      realizedPnlEur?: number;
+      realizedPnlPct?: number;
+      reason: string;
+      score: number;
+    }
+  >;
+  dayBotLogs: Array<{
+    id: string;
+    timestamp: number;
+    level: "info" | "buy" | "win" | "loss" | "skip";
+    symbol?: string;
+    message: string;
+  }>;
+  nqBotEnabled: boolean;
+  nqBotScanning: boolean;
+  nqBotLastScanAt: number | null;
+  nqBotCashEur: number;
+  nqBotDailyStartEur: number;
+  nqBotDailyDate: string;
+  nqBotStatus: "active" | "funded" | "breached";
+  nqBotAnalysis: {
+    symbol: string;
+    price: number;
+    score: number;
+    ema1m: string;
+    ema5m: string;
+    ema15m: string;
+    vwapDistPct: number;
+    rsi1m: number;
+    macdSlope: string;
+    volRatio: number;
+    efficiency: number;
+    atrPct: number;
+    verdict: string;
+    updatedAt: number;
+  } | null;
+  nqBotHoldings: Array<
+    PortfolioHolding & {
+      currency: string;
+      highWaterPrice: number;
+      stopLossPct: number;
+      takeProfitPct: number;
+      entryScore: number;
+      entryReason: string;
+      openedAt: number;
+    }
+  >;
+  nqBotHistory: Array<
+    PaperTrade & {
+      realizedPnlEur?: number;
+      realizedPnlPct?: number;
+      reason: string;
+      score: number;
+    }
+  >;
+  nqBotLogs: Array<{
+    id: string;
+    timestamp: number;
+    level: "info" | "buy" | "win" | "loss" | "skip";
+    symbol?: string;
+    message: string;
+  }>;
   alerts: PriceAlert[];
   toasts: AlertToast[];
   activeDrawingTool: DrawingTool;
@@ -161,6 +273,7 @@ interface TerminalState {
   setTheme: (theme: ThemeId) => void;
   setLanguage: (lang: Language) => void;
   setUpdateChannel: (channel: UpdateChannel) => void;
+  setHomeDockMode: (mode: HomeDockMode) => void;
   openSettings: (origin?: { x: number; y: number }) => void;
   closeSettings: () => void;
   openPortfolio: (origin?: { x: number; y: number }) => void;
@@ -203,6 +316,103 @@ interface TerminalState {
     totalEur: number;
   }) => { ok: boolean; error?: string };
   resetPaperAccount: () => void;
+  setBotEnabled: (enabled: boolean) => void;
+  setBotRiskMode: (mode: "safe" | "balanced" | "aggressive") => void;
+  setBotScanning: (scanning: boolean) => void;
+  setBotLastScanAt: (ts: number) => void;
+  executeBotBuy: (trade: {
+    symbol: string;
+    name: string;
+    quantity: number;
+    price: number;
+    currency: string;
+    totalEur: number;
+    stopLossPct: number;
+    takeProfitPct: number;
+    entryScore: number;
+    entryReason: string;
+  }) => boolean;
+  executeBotSell: (trade: {
+    symbol: string;
+    price: number;
+    totalEur: number;
+    realizedPnlEur: number;
+    realizedPnlPct: number;
+    reason: string;
+    score: number;
+  }) => boolean;
+  updateBotHighWater: (symbol: string, price: number) => void;
+  appendBotLog: (entry: {
+    level: "info" | "buy" | "win" | "loss" | "skip";
+    symbol?: string;
+    message: string;
+  }) => void;
+  resetBotAccount: () => void;
+  setDayBotEnabled: (enabled: boolean) => void;
+  setDayBotScanning: (scanning: boolean) => void;
+  setDayBotLastScanAt: (ts: number) => void;
+  executeDayBotBuy: (trade: {
+    symbol: string;
+    name: string;
+    quantity: number;
+    price: number;
+    currency: string;
+    totalEur: number;
+    stopLossPct: number;
+    takeProfitPct: number;
+    entryScore: number;
+    entryReason: string;
+  }) => boolean;
+  executeDayBotSell: (trade: {
+    symbol: string;
+    price: number;
+    totalEur: number;
+    realizedPnlEur: number;
+    realizedPnlPct: number;
+    reason: string;
+    score: number;
+  }) => boolean;
+  updateDayBotHighWater: (symbol: string, price: number) => void;
+  appendDayBotLog: (entry: {
+    level: "info" | "buy" | "win" | "loss" | "skip";
+    symbol?: string;
+    message: string;
+  }) => void;
+  resetDayBotAccount: () => void;
+  setNqBotEnabled: (enabled: boolean) => void;
+  setNqBotScanning: (scanning: boolean) => void;
+  setNqBotLastScanAt: (ts: number) => void;
+  setNqBotDailyBaseline: (dateStr: string, startEur: number) => void;
+  setNqBotStatus: (status: "active" | "funded" | "breached") => void;
+  setNqBotAnalysis: (analysis: TerminalState["nqBotAnalysis"]) => void;
+  executeNqBotBuy: (trade: {
+    symbol: string;
+    name: string;
+    quantity: number;
+    price: number;
+    currency: string;
+    totalEur: number;
+    stopLossPct: number;
+    takeProfitPct: number;
+    entryScore: number;
+    entryReason: string;
+  }) => boolean;
+  executeNqBotSell: (trade: {
+    symbol: string;
+    price: number;
+    totalEur: number;
+    realizedPnlEur: number;
+    realizedPnlPct: number;
+    reason: string;
+    score: number;
+  }) => boolean;
+  updateNqBotHighWater: (symbol: string, price: number) => void;
+  appendNqBotLog: (entry: {
+    level: "info" | "buy" | "win" | "loss" | "skip";
+    symbol?: string;
+    message: string;
+  }) => void;
+  resetNqBotAccount: () => void;
   setLayout: (layout: LayoutMode) => void;
   setActivePaneId: (id: string) => void;
   setActiveSymbol: (symbol: string, name?: string) => void;
@@ -264,6 +474,7 @@ function playAlertChime() {
 const initialTheme = loadFromStorage<ThemeId>("omnichart_theme", "navy");
 const initialLanguage = loadFromStorage<Language>("omnichart_language", "nl");
 const initialChannel = loadFromStorage<UpdateChannel>("omnichart_channel", "beta");
+const initialHomeDockMode = loadFromStorage<HomeDockMode>("omnichart_home_dock_mode", "compact");
 applyThemeToDocument(initialTheme);
 
 const initialFolders = loadFromStorage<WatchlistFolder[]>("omnichart_watchlists_v2", []);
@@ -293,6 +504,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   theme: initialTheme,
   language: initialLanguage,
   updateChannel: initialChannel,
+  homeDockMode: initialHomeDockMode,
   layout: loadFromStorage<LayoutMode>("omnichart_layout", "1"),
   panes: loadFromStorage<ChartPaneConfig[]>("omnichart_panes", DEFAULT_PANES),
   activePaneId: "pane-1",
@@ -303,6 +515,32 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   paperCashEur: loadFromStorage<number>("omnichart_paper_cash_eur", 10000),
   paperHoldings: loadFromStorage<PortfolioHolding[]>("omnichart_paper_holdings", []),
   paperHistory: loadFromStorage<PaperTrade[]>("omnichart_paper_history", []),
+  botEnabled: loadFromStorage<boolean>("omnichart_bot_enabled", false),
+  botRiskMode: loadFromStorage<"safe" | "balanced" | "aggressive">("omnichart_bot_risk_mode", "balanced"),
+  botScanning: false,
+  botLastScanAt: null,
+  botCashEur: loadFromStorage<number>("omnichart_bot_cash_eur", 10000),
+  botHoldings: loadFromStorage("omnichart_bot_holdings", []),
+  botHistory: loadFromStorage("omnichart_bot_history", []),
+  botLogs: loadFromStorage("omnichart_bot_logs", []),
+  dayBotEnabled: loadFromStorage<boolean>("omnichart_daybot_enabled", false),
+  dayBotScanning: false,
+  dayBotLastScanAt: null,
+  dayBotCashEur: loadFromStorage<number>("omnichart_daybot_cash_eur", 10000),
+  dayBotHoldings: loadFromStorage("omnichart_daybot_holdings", []),
+  dayBotHistory: loadFromStorage("omnichart_daybot_history", []),
+  dayBotLogs: loadFromStorage("omnichart_daybot_logs", []),
+  nqBotEnabled: loadFromStorage<boolean>("omnichart_nqbot_enabled", false),
+  nqBotScanning: false,
+  nqBotLastScanAt: null,
+  nqBotCashEur: loadFromStorage<number>("omnichart_nqbot_cash_eur", 100000),
+  nqBotDailyStartEur: loadFromStorage<number>("omnichart_nqbot_daily_start_eur", 100000),
+  nqBotDailyDate: loadFromStorage<string>("omnichart_nqbot_daily_date", new Date().toISOString().slice(0, 10)),
+  nqBotStatus: loadFromStorage<"active" | "funded" | "breached">("omnichart_nqbot_status", "active"),
+  nqBotAnalysis: null,
+  nqBotHoldings: loadFromStorage("omnichart_nqbot_holdings", []),
+  nqBotHistory: loadFromStorage("omnichart_nqbot_history", []),
+  nqBotLogs: loadFromStorage("omnichart_nqbot_logs", []),
   alerts: loadFromStorage<PriceAlert[]>("omnichart_alerts", []),
   toasts: [],
   activeDrawingTool: "cursor",
@@ -329,6 +567,11 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   setUpdateChannel: (updateChannel) => {
     saveToStorage("omnichart_channel", updateChannel);
     set({ updateChannel });
+  },
+
+  setHomeDockMode: (homeDockMode) => {
+    saveToStorage("omnichart_home_dock_mode", homeDockMode);
+    set({ homeDockMode });
   },
 
   openSettings: (origin) => {
@@ -565,6 +808,500 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
       paperCashEur: 10000,
       paperHoldings: [],
       paperHistory: [],
+    });
+  },
+
+  setBotEnabled: (botEnabled) => {
+    saveToStorage("omnichart_bot_enabled", botEnabled);
+    set({ botEnabled });
+  },
+
+  setBotRiskMode: (botRiskMode) => {
+    saveToStorage("omnichart_bot_risk_mode", botRiskMode);
+    set({ botRiskMode });
+  },
+
+  setBotScanning: (botScanning) => set({ botScanning }),
+
+  setBotLastScanAt: (botLastScanAt) => set({ botLastScanAt }),
+
+  executeBotBuy: ({
+    symbol,
+    name,
+    quantity,
+    price,
+    currency,
+    totalEur,
+    stopLossPct,
+    takeProfitPct,
+    entryScore,
+    entryReason,
+  }) => {
+    const clean = symbol.trim().toUpperCase();
+    const curCash = get().botCashEur;
+    if (!clean || quantity <= 0 || totalEur <= 0 || totalEur > curCash + 0.01) {
+      return false;
+    }
+    const holdings = [...get().botHoldings];
+    if (holdings.some((h) => h.symbol.toUpperCase() === clean)) {
+      return false;
+    }
+    const nextCash = Math.max(0, Number((curCash - totalEur).toFixed(2)));
+    holdings.push({
+      id: `bh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      symbol: clean,
+      name: name.trim() || clean,
+      quantity,
+      avgPrice: price,
+      currency,
+      highWaterPrice: price,
+      stopLossPct,
+      takeProfitPct,
+      entryScore,
+      entryReason,
+      openedAt: Date.now(),
+      createdAt: Date.now(),
+    });
+    const tradeItem = {
+      id: `bt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      symbol: clean,
+      name: name.trim() || clean,
+      side: "BUY" as const,
+      quantity,
+      price,
+      currency,
+      totalEur,
+      reason: entryReason,
+      score: entryScore,
+      timestamp: Date.now(),
+    };
+    const nextHistory = [tradeItem, ...get().botHistory].slice(0, 80);
+    saveToStorage("omnichart_bot_cash_eur", nextCash);
+    saveToStorage("omnichart_bot_holdings", holdings);
+    saveToStorage("omnichart_bot_history", nextHistory);
+    set({
+      botCashEur: nextCash,
+      botHoldings: holdings,
+      botHistory: nextHistory,
+    });
+    return true;
+  },
+
+  executeBotSell: ({
+    symbol,
+    price,
+    totalEur,
+    realizedPnlEur,
+    realizedPnlPct,
+    reason,
+    score,
+  }) => {
+    const clean = symbol.trim().toUpperCase();
+    const holdings = [...get().botHoldings];
+    const idx = holdings.findIndex((h) => h.symbol.toUpperCase() === clean);
+    if (idx < 0) return false;
+    const pos = holdings[idx];
+    holdings.splice(idx, 1);
+    const nextCash = Number((get().botCashEur + totalEur).toFixed(2));
+    const tradeItem = {
+      id: `bt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      symbol: clean,
+      name: pos.name,
+      side: "SELL" as const,
+      quantity: pos.quantity,
+      price,
+      currency: pos.currency,
+      totalEur,
+      realizedPnlEur,
+      realizedPnlPct,
+      reason,
+      score,
+      timestamp: Date.now(),
+    };
+    const nextHistory = [tradeItem, ...get().botHistory].slice(0, 80);
+    saveToStorage("omnichart_bot_cash_eur", nextCash);
+    saveToStorage("omnichart_bot_holdings", holdings);
+    saveToStorage("omnichart_bot_history", nextHistory);
+    set({
+      botCashEur: nextCash,
+      botHoldings: holdings,
+      botHistory: nextHistory,
+    });
+    return true;
+  },
+
+  updateBotHighWater: (symbol, price) => {
+    const clean = symbol.trim().toUpperCase();
+    let changed = false;
+    const next = get().botHoldings.map((h) => {
+      if (h.symbol.toUpperCase() === clean && price > h.highWaterPrice) {
+        changed = true;
+        return { ...h, highWaterPrice: price };
+      }
+      return h;
+    });
+    if (changed) {
+      saveToStorage("omnichart_bot_holdings", next);
+      set({ botHoldings: next });
+    }
+  },
+
+  appendBotLog: ({ level, symbol, message }) => {
+    const entry = {
+      id: `bl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: Date.now(),
+      level,
+      symbol,
+      message,
+    };
+    const next = [entry, ...get().botLogs].slice(0, 60);
+    saveToStorage("omnichart_bot_logs", next);
+    set({ botLogs: next });
+  },
+
+  resetBotAccount: () => {
+    saveToStorage("omnichart_bot_cash_eur", 10000);
+    saveToStorage("omnichart_bot_holdings", []);
+    saveToStorage("omnichart_bot_history", []);
+    saveToStorage("omnichart_bot_logs", []);
+    set({
+      botCashEur: 10000,
+      botHoldings: [],
+      botHistory: [],
+      botLogs: [],
+    });
+  },
+
+  setDayBotEnabled: (dayBotEnabled) => {
+    saveToStorage("omnichart_daybot_enabled", dayBotEnabled);
+    set({ dayBotEnabled });
+  },
+
+  setDayBotScanning: (dayBotScanning) => set({ dayBotScanning }),
+
+  setDayBotLastScanAt: (dayBotLastScanAt) => set({ dayBotLastScanAt }),
+
+  executeDayBotBuy: ({
+    symbol,
+    name,
+    quantity,
+    price,
+    currency,
+    totalEur,
+    stopLossPct,
+    takeProfitPct,
+    entryScore,
+    entryReason,
+  }) => {
+    const clean = symbol.trim().toUpperCase();
+    const curCash = get().dayBotCashEur;
+    if (!clean || quantity <= 0 || totalEur <= 0 || totalEur > curCash + 0.01) {
+      return false;
+    }
+    const holdings = [...get().dayBotHoldings];
+    if (holdings.some((h) => h.symbol.toUpperCase() === clean)) {
+      return false;
+    }
+    const nextCash = Math.max(0, Number((curCash - totalEur).toFixed(2)));
+    holdings.push({
+      id: `dbh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      symbol: clean,
+      name: name.trim() || clean,
+      quantity,
+      avgPrice: price,
+      currency,
+      highWaterPrice: price,
+      stopLossPct,
+      takeProfitPct,
+      entryScore,
+      entryReason,
+      openedAt: Date.now(),
+      createdAt: Date.now(),
+    });
+    const tradeItem = {
+      id: `dbt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      symbol: clean,
+      name: name.trim() || clean,
+      side: "BUY" as const,
+      quantity,
+      price,
+      currency,
+      totalEur,
+      reason: entryReason,
+      score: entryScore,
+      timestamp: Date.now(),
+    };
+    const nextHistory = [tradeItem, ...get().dayBotHistory].slice(0, 80);
+    saveToStorage("omnichart_daybot_cash_eur", nextCash);
+    saveToStorage("omnichart_daybot_holdings", holdings);
+    saveToStorage("omnichart_daybot_history", nextHistory);
+    set({
+      dayBotCashEur: nextCash,
+      dayBotHoldings: holdings,
+      dayBotHistory: nextHistory,
+    });
+    return true;
+  },
+
+  executeDayBotSell: ({
+    symbol,
+    price,
+    totalEur,
+    realizedPnlEur,
+    realizedPnlPct,
+    reason,
+    score,
+  }) => {
+    const clean = symbol.trim().toUpperCase();
+    const holdings = [...get().dayBotHoldings];
+    const idx = holdings.findIndex((h) => h.symbol.toUpperCase() === clean);
+    if (idx < 0) return false;
+    const pos = holdings[idx];
+    holdings.splice(idx, 1);
+    const nextCash = Number((get().dayBotCashEur + totalEur).toFixed(2));
+    const tradeItem = {
+      id: `dbt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      symbol: clean,
+      name: pos.name,
+      side: "SELL" as const,
+      quantity: pos.quantity,
+      price,
+      currency: pos.currency,
+      totalEur,
+      realizedPnlEur,
+      realizedPnlPct,
+      reason,
+      score,
+      timestamp: Date.now(),
+    };
+    const nextHistory = [tradeItem, ...get().dayBotHistory].slice(0, 80);
+    saveToStorage("omnichart_daybot_cash_eur", nextCash);
+    saveToStorage("omnichart_daybot_holdings", holdings);
+    saveToStorage("omnichart_daybot_history", nextHistory);
+    set({
+      dayBotCashEur: nextCash,
+      dayBotHoldings: holdings,
+      dayBotHistory: nextHistory,
+    });
+    return true;
+  },
+
+  updateDayBotHighWater: (symbol, price) => {
+    const clean = symbol.trim().toUpperCase();
+    let changed = false;
+    const next = get().dayBotHoldings.map((h) => {
+      if (h.symbol.toUpperCase() === clean && price > h.highWaterPrice) {
+        changed = true;
+        return { ...h, highWaterPrice: price };
+      }
+      return h;
+    });
+    if (changed) {
+      saveToStorage("omnichart_daybot_holdings", next);
+      set({ dayBotHoldings: next });
+    }
+  },
+
+  appendDayBotLog: ({ level, symbol, message }) => {
+    const entry = {
+      id: `dbl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: Date.now(),
+      level,
+      symbol,
+      message,
+    };
+    const next = [entry, ...get().dayBotLogs].slice(0, 60);
+    saveToStorage("omnichart_daybot_logs", next);
+    set({ dayBotLogs: next });
+  },
+
+  resetDayBotAccount: () => {
+    saveToStorage("omnichart_daybot_cash_eur", 10000);
+    saveToStorage("omnichart_daybot_holdings", []);
+    saveToStorage("omnichart_daybot_history", []);
+    saveToStorage("omnichart_daybot_logs", []);
+    set({
+      dayBotCashEur: 10000,
+      dayBotHoldings: [],
+      dayBotHistory: [],
+      dayBotLogs: [],
+    });
+  },
+
+  setNqBotEnabled: (nqBotEnabled) => {
+    saveToStorage("omnichart_nqbot_enabled", nqBotEnabled);
+    set({ nqBotEnabled });
+  },
+
+  setNqBotScanning: (nqBotScanning) => set({ nqBotScanning }),
+
+  setNqBotLastScanAt: (nqBotLastScanAt) => set({ nqBotLastScanAt }),
+
+  setNqBotDailyBaseline: (nqBotDailyDate, nqBotDailyStartEur) => {
+    saveToStorage("omnichart_nqbot_daily_date", nqBotDailyDate);
+    saveToStorage("omnichart_nqbot_daily_start_eur", nqBotDailyStartEur);
+    set({ nqBotDailyDate, nqBotDailyStartEur });
+  },
+
+  setNqBotStatus: (nqBotStatus) => {
+    saveToStorage("omnichart_nqbot_status", nqBotStatus);
+    set({ nqBotStatus });
+  },
+
+  setNqBotAnalysis: (nqBotAnalysis) => set({ nqBotAnalysis }),
+
+  executeNqBotBuy: ({
+    symbol,
+    name,
+    quantity,
+    price,
+    currency,
+    totalEur,
+    stopLossPct,
+    takeProfitPct,
+    entryScore,
+    entryReason,
+  }) => {
+    const clean = symbol.trim().toUpperCase();
+    const curCash = get().nqBotCashEur;
+    if (!clean || quantity <= 0 || totalEur <= 0 || totalEur > curCash + 0.01) {
+      return false;
+    }
+    const holdings = [...get().nqBotHoldings];
+    if (holdings.some((h) => h.symbol.toUpperCase() === clean)) {
+      return false;
+    }
+    const nextCash = Math.max(0, Number((curCash - totalEur).toFixed(2)));
+    holdings.push({
+      id: `nqh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      symbol: clean,
+      name: name.trim() || clean,
+      quantity,
+      avgPrice: price,
+      currency,
+      highWaterPrice: price,
+      stopLossPct,
+      takeProfitPct,
+      entryScore,
+      entryReason,
+      openedAt: Date.now(),
+      createdAt: Date.now(),
+    });
+    const tradeItem = {
+      id: `nqt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      symbol: clean,
+      name: name.trim() || clean,
+      side: "BUY" as const,
+      quantity,
+      price,
+      currency,
+      totalEur,
+      reason: entryReason,
+      score: entryScore,
+      timestamp: Date.now(),
+    };
+    const nextHistory = [tradeItem, ...get().nqBotHistory].slice(0, 100);
+    saveToStorage("omnichart_nqbot_cash_eur", nextCash);
+    saveToStorage("omnichart_nqbot_holdings", holdings);
+    saveToStorage("omnichart_nqbot_history", nextHistory);
+    set({
+      nqBotCashEur: nextCash,
+      nqBotHoldings: holdings,
+      nqBotHistory: nextHistory,
+    });
+    return true;
+  },
+
+  executeNqBotSell: ({
+    symbol,
+    price,
+    totalEur,
+    realizedPnlEur,
+    realizedPnlPct,
+    reason,
+    score,
+  }) => {
+    const clean = symbol.trim().toUpperCase();
+    const holdings = [...get().nqBotHoldings];
+    const idx = holdings.findIndex((h) => h.symbol.toUpperCase() === clean);
+    if (idx < 0) return false;
+    const pos = holdings[idx];
+    holdings.splice(idx, 1);
+    const nextCash = Number((get().nqBotCashEur + totalEur).toFixed(2));
+    const tradeItem = {
+      id: `nqt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      symbol: clean,
+      name: pos.name,
+      side: "SELL" as const,
+      quantity: pos.quantity,
+      price,
+      currency: pos.currency,
+      totalEur,
+      realizedPnlEur,
+      realizedPnlPct,
+      reason,
+      score,
+      timestamp: Date.now(),
+    };
+    const nextHistory = [tradeItem, ...get().nqBotHistory].slice(0, 100);
+    saveToStorage("omnichart_nqbot_cash_eur", nextCash);
+    saveToStorage("omnichart_nqbot_holdings", holdings);
+    saveToStorage("omnichart_nqbot_history", nextHistory);
+    set({
+      nqBotCashEur: nextCash,
+      nqBotHoldings: holdings,
+      nqBotHistory: nextHistory,
+    });
+    return true;
+  },
+
+  updateNqBotHighWater: (symbol, price) => {
+    const clean = symbol.trim().toUpperCase();
+    let changed = false;
+    const next = get().nqBotHoldings.map((h) => {
+      if (h.symbol.toUpperCase() === clean && price > h.highWaterPrice) {
+        changed = true;
+        return { ...h, highWaterPrice: price };
+      }
+      return h;
+    });
+    if (changed) {
+      saveToStorage("omnichart_nqbot_holdings", next);
+      set({ nqBotHoldings: next });
+    }
+  },
+
+  appendNqBotLog: ({ level, symbol, message }) => {
+    const entry = {
+      id: `nql-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: Date.now(),
+      level,
+      symbol,
+      message,
+    };
+    const next = [entry, ...get().nqBotLogs].slice(0, 80);
+    saveToStorage("omnichart_nqbot_logs", next);
+    set({ nqBotLogs: next });
+  },
+
+  resetNqBotAccount: () => {
+    const today = new Date().toISOString().slice(0, 10);
+    saveToStorage("omnichart_nqbot_cash_eur", 100000);
+    saveToStorage("omnichart_nqbot_holdings", []);
+    saveToStorage("omnichart_nqbot_history", []);
+    saveToStorage("omnichart_nqbot_logs", []);
+    saveToStorage("omnichart_nqbot_daily_start_eur", 100000);
+    saveToStorage("omnichart_nqbot_daily_date", today);
+    saveToStorage("omnichart_nqbot_status", "active");
+    set({
+      nqBotCashEur: 100000,
+      nqBotHoldings: [],
+      nqBotHistory: [],
+      nqBotLogs: [],
+      nqBotDailyStartEur: 100000,
+      nqBotDailyDate: today,
+      nqBotStatus: "active",
+      nqBotAnalysis: null,
     });
   },
 

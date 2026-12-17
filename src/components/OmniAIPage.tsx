@@ -28,7 +28,8 @@ import {
   searchSymbols,
 } from "../services/marketData";
 import { analyzeChartLocally } from "../utils/aiAnalyzer";
-import { OmniChartLogo } from "./OmniChartLogo";
+import { computeOmniScore, getBenchmarkForSymbol } from "../utils/omniScore";
+import { OmniAILogo } from "./OmniChartLogo";
 
 interface TickerCardData {
   symbol: string;
@@ -87,20 +88,98 @@ function fmtMoney(val: number | null | undefined): string {
   return val.toFixed(2);
 }
 
-function renderInlineMarkdown(text: string): React.ReactNode[] {
+const NON_TICKER_WORDS = new Set([
+  "USD", "EUR", "GBP", "CAD", "CHF", "JPY", "CNY", "INR", "AUD",
+  "RSI", "EMA", "SMA", "MACD", "VWAP", "EPS", "PE", "PER", "PEG",
+  "YOY", "QOQ", "MOM", "FY", "CEO", "CFO", "COO", "CTO", "IPO", "ETF",
+  "GDP", "CPI", "PPI", "NFP", "FOMC", "ECB", "FED", "AI", "ML",
+  "US", "USA", "EU", "UK", "NL", "BE", "DE", "FR", "PBC", "INC", "CORP", "NV", "SA",
+  "BUY", "SELL", "HOLD", "ALL", "ROE", "ROA", "FCF", "EBIT", "EBITDA", "P", "E", "VS",
+  "1M", "5M", "15M", "30M", "1H", "4H", "1D", "1W", "3M", "6M", "1Y", "5Y", "YTD", "MAX",
+  "Q1", "Q2", "Q3", "Q4", "H1", "H2"
+]);
+
+function linkifyCompanies(
+  text: string,
+  onOpenCompany: (sym: string, name?: string) => void,
+  keyPrefix: string
+): React.ReactNode[] {
+  // Matches optional "Company Name (TICKER)" or standalone "(TICKER)"
+  const regex = /(?:([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9&'.,\- ]{1,38}?)\s+)?\(([A-Z0-9]{1,6}(?:\.[A-Z]{1,3}|-USD)?)\)/g;
+  const out: React.ReactNode[] = [];
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
+  let k = 0;
+
+  while ((match = regex.exec(text)) !== null) {
+    const full = match[0];
+    const companyName = match[1]?.trim();
+    const ticker = match[2].trim();
+    const baseTicker = ticker.split(".")[0];
+
+    if (
+      NON_TICKER_WORDS.has(ticker) ||
+      (NON_TICKER_WORDS.has(baseTicker) && !ticker.includes(".")) ||
+      (/^\d+[A-Z]+$/.test(ticker) && !ticker.includes("."))
+    ) {
+      continue;
+    }
+
+    if (match.index > lastIdx) {
+      out.push(
+        <React.Fragment key={`${keyPrefix}-t-${k++}`}>
+          {text.slice(lastIdx, match.index)}
+        </React.Fragment>
+      );
+    }
+
+    const label = companyName ? `${companyName} (${ticker})` : `(${ticker})`;
+    const normalizedSym =
+      ticker.endsWith(".A") || ticker.endsWith(".B")
+        ? ticker.slice(0, -2) + "-" + ticker.slice(-1)
+        : ticker;
+    out.push(
+      <button
+        key={`${keyPrefix}-b-${k++}`}
+        type="button"
+        onClick={() => onOpenCompany(normalizedSym, companyName || normalizedSym)}
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-lg bg-[var(--oc-elevated)] hover:bg-[var(--oc-accent)]/15 border border-[var(--oc-border)] hover:border-[var(--oc-accent)]/50 text-[var(--oc-text)] hover:text-[var(--oc-accent)] font-medium transition cursor-pointer align-baseline"
+      >
+        <span>{label}</span>
+        <ArrowRight className="w-3 h-3 opacity-70" />
+      </button>
+    );
+
+    lastIdx = match.index + full.length;
+  }
+
+  if (lastIdx < text.length) {
+    out.push(
+      <React.Fragment key={`${keyPrefix}-e-${k++}`}>
+        {text.slice(lastIdx)}
+      </React.Fragment>
+    );
+  }
+  return out.length > 0 ? out : [text];
+}
+
+function renderInlineMarkdown(
+  text: string,
+  onOpenCompany: (sym: string, name?: string) => void
+): React.ReactNode[] {
   const tokens = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
   return tokens.map((tok, i) => {
     if (tok.startsWith("**") && tok.endsWith("**") && tok.length > 4) {
       return (
         <strong key={i} className="font-semibold text-[var(--oc-text)]">
-          {tok.slice(2, -2)}
+          {linkifyCompanies(tok.slice(2, -2), onOpenCompany, `b-${i}`)}
         </strong>
       );
     }
     if (tok.startsWith("*") && tok.endsWith("*") && tok.length > 2) {
       return (
         <em key={i} className="italic text-[var(--oc-text)]/90">
-          {tok.slice(1, -1)}
+          {linkifyCompanies(tok.slice(1, -1), onOpenCompany, `i-${i}`)}
         </em>
       );
     }
@@ -114,11 +193,18 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
         </code>
       );
     }
-    return <React.Fragment key={i}>{tok}</React.Fragment>;
+    return (
+      <React.Fragment key={i}>
+        {linkifyCompanies(tok, onOpenCompany, `p-${i}`)}
+      </React.Fragment>
+    );
   });
 }
 
-function renderFormattedMessage(content: string): React.ReactNode {
+function renderFormattedMessage(
+  content: string,
+  onOpenCompany: (sym: string, name?: string) => void
+): React.ReactNode {
   const lines = content.split("\n");
   return (
     <div className="space-y-1.5">
@@ -150,7 +236,7 @@ function renderFormattedMessage(content: string): React.ReactNode {
                   : "text-sm font-semibold text-[var(--oc-accent)] pt-2"
               }
             >
-              {renderInlineMarkdown(title)}
+              {renderInlineMarkdown(title, onOpenCompany)}
             </div>
           );
         }
@@ -171,7 +257,7 @@ function renderFormattedMessage(content: string): React.ReactNode {
                 }`}
               />
               <div className="flex-1 min-w-0">
-                {renderInlineMarkdown(bulletMatch[1])}
+                {renderInlineMarkdown(bulletMatch[1], onOpenCompany)}
               </div>
             </div>
           );
@@ -184,14 +270,14 @@ function renderFormattedMessage(content: string): React.ReactNode {
                 {numMatch[1]}
               </span>
               <div className="flex-1 min-w-0">
-                {renderInlineMarkdown(numMatch[2])}
+                {renderInlineMarkdown(numMatch[2], onOpenCompany)}
               </div>
             </div>
           );
         }
         return (
           <p key={i} className="leading-relaxed text-[var(--oc-text)]/90">
-            {renderInlineMarkdown(line)}
+            {renderInlineMarkdown(line, onOpenCompany)}
           </p>
         );
       })}
@@ -404,7 +490,30 @@ export const OmniAIPage: React.FC = () => {
           lowerPrompt.includes("risico") ||
           syms.length === 0);
 
-      // Gather live data in parallel
+      const isOmniScoreQuestion =
+        lowerPrompt.includes("omni score") ||
+        lowerPrompt.includes("omni ai score") ||
+        lowerPrompt.includes("strong buy") ||
+        lowerPrompt.includes("10/10") ||
+        lowerPrompt.includes("9/10") ||
+        lowerPrompt.includes("8/10") ||
+        lowerPrompt.includes("koopwaardig") ||
+        lowerPrompt.includes("beste aandel") ||
+        lowerPrompt.includes("top aandel") ||
+        lowerPrompt.includes("best stock") ||
+        lowerPrompt.includes("top stock");
+
+      // Fetch benchmark candles for accurate Omni Score computation
+      const [sp500Candles, stoxxCandles] = await Promise.all([
+        fetchCandles("^GSPC", "1d").catch(() => []),
+        fetchCandles("^STOXX", "1d").catch(() => []),
+      ]);
+      const benchMap = {
+        "^GSPC": sp500Candles,
+        "^STOXX": stoxxCandles,
+      };
+
+      // Gather live data in parallel for explicitly detected tickers
       const tickerBundles = await Promise.all(
         syms.map(async (sym) => {
           const [overview, candles, insights, financials, news] =
@@ -416,9 +525,70 @@ export const OmniAIPage: React.FC = () => {
               fetchNews(sym).catch(() => []),
             ]);
           const tech = analyzeChartLocally(sym, "1d", candles);
-          return { sym, overview, candles, insights, financials, news, tech };
+          const benchSym = getBenchmarkForSymbol(sym).symbol as "^GSPC" | "^STOXX";
+          const omni = computeOmniScore({
+            symbol: sym,
+            candles,
+            benchmarkCandles: benchMap[benchSym] ?? [],
+            insights,
+            overview,
+            financials,
+            news,
+            language: isNl ? "nl" : "en",
+          });
+          return { sym, overview, candles, insights, financials, news, tech, omni };
         })
       );
+
+      // If user asks for top Omni Score / Strong Buy stocks, scan a live universe of US/EU stocks + user holdings
+      const scannedScores: Array<{
+        sym: string;
+        name: string;
+        price: number;
+        currency: string;
+        omni: ReturnType<typeof computeOmniScore>;
+      }> = [];
+      if (isOmniScoreQuestion) {
+        const universe = Array.from(
+          new Set([
+            ...watchlist.map((w) => w.symbol.toUpperCase()),
+            ...portfolio.map((p) => p.symbol.toUpperCase()),
+            "NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "LLY", "AVGO",
+            "JPM", "V", "ASML.AS", "AD.AS", "SAP.DE", "MC.PA", "TTE.PA", "NOVO-B.CO",
+          ])
+        ).slice(0, 18);
+
+        const scanRes = await Promise.all(
+          universe.map(async (sym) => {
+            const [ov, candles, ins] = await Promise.all([
+              fetchCompanyOverview(sym).catch(() => null),
+              fetchCandles(sym, "1d").catch(() => []),
+              fetchCompanyInsights(sym).catch(() => null),
+            ]);
+            if (candles.length < 25) return null;
+            const benchSym = getBenchmarkForSymbol(sym).symbol as "^GSPC" | "^STOXX";
+            const omni = computeOmniScore({
+              symbol: sym,
+              candles,
+              benchmarkCandles: benchMap[benchSym] ?? [],
+              insights: ins,
+              overview: ov,
+              language: isNl ? "nl" : "en",
+            });
+            return {
+              sym,
+              name: ov?.name || sym,
+              price: ov?.price || candles[candles.length - 1]?.close || 0,
+              currency: ov?.currency || "USD",
+              omni,
+            };
+          })
+        );
+        for (const item of scanRes) {
+          if (item) scannedScores.push(item);
+        }
+        scannedScores.sort((a, b) => b.omni.rawScore - a.omni.rawScore);
+      }
 
       const [sentiment, portQuotes] = await Promise.all([
         fetchSentiment().catch(() => null),
@@ -449,15 +619,17 @@ export const OmniAIPage: React.FC = () => {
       // If user configured an external LLM API key in Settings, feed ALL live OmniChart data into it!
       if (aiSettings.provider !== "local" && aiSettings.apiKey.trim()) {
         const contextLines: string[] = [
-          "Je bent Omni AI, de persoonlijke financiële analist van OmniChart. Antwoord ALTIJD in exact dezelfde taal waarin de gebruiker zijn vraag schrijft (Nederlands als de vraag Nederlands is, Engels als de vraag Engels is, etc.), tenzij de gebruiker expliciet vraagt om in een andere taal te antwoorden. Gebruik NOOIT emoji's in je antwoorden. Geef helder gestructureerde antwoorden met concrete cijfers.",
+          "Je bent Omni AI, de persoonlijke financiële analist van OmniChart. Antwoord ALTIJD in exact dezelfde taal waarin de gebruiker zijn vraag schrijft (Nederlands als de vraag Nederlands is, Engels als de vraag Engels is, etc.), tenzij de gebruiker expliciet vraagt om in een andere taal te antwoorden. Gebruik NOOIT emoji's in je antwoorden. Vermeld bij elk bedrijf dat je noemt altijd de exacte ticker tussen haakjes, zoals Ahold Delhaize (AD.AS) of NVIDIA (NVDA). Geef helder gestructureerde antwoorden met concrete cijfers. CRUCIAAL: Verzin NOOIT zelf een Omni Score, RSI, EMA, koersdoel of advies! Gebruik UITSLUITEND de exacte Omni Score- en marktcijfers uit de meegegeven LIVE DATA hieronder. Als geen enkel aandeel in de live scan 10/10 haalt, meld dat eerlijk en presenteer de hoogst scorende aandelen met hun echte berekende Omni Score.",
         ];
 
         for (const b of tickerBundles) {
           const ov: CompanyOverview | null = b.overview;
           const ins: CompanyInsights | null = b.insights;
           const fin: CompanyFinancials | null = b.financials;
+          const os = b.omni;
           contextLines.push(
             `\n--- LIVE DATA ${b.sym} (${ov?.name || b.sym}) ---`,
+            `Omni Score: ${os.score}/10 (${os.ratingLabel}) | Tech=${os.subScores.technical}/10, Fund=${os.subScores.fundamental}/10, Sent=${os.subScores.sentiment}/10, Stab=${os.subScores.risk}/10 | Benchmark=${os.benchmarkLabel} (${os.benchmarkAlpha3m !== null ? `${os.benchmarkAlpha3m >= 0 ? "+" : ""}${os.benchmarkAlpha3m.toFixed(1)}% 3M` : "n/a"}) | Win-rate=${os.historicalWinRate ? `${os.historicalWinRate.winRatePct}% (${os.historicalWinRate.wins}/${os.historicalWinRate.samples})` : "n/a"}`,
             `Koers: ${ov?.price ?? "n/a"} ${ov?.currency ?? ""} (${
               ov ? `${ov.change_percent.toFixed(2)}%` : "n/a"
             } vandaag)`,
@@ -511,6 +683,19 @@ export const OmniAIPage: React.FC = () => {
             })
             .join("; ");
           contextLines.push(`\n--- GEBRUIKER PORTFOLIO ---\n${portDesc}`);
+        }
+
+        if (scannedScores.length > 0) {
+          const scanLines = scannedScores
+            .slice(0, 12)
+            .map(
+              (s, i) =>
+                `${i + 1}. ${s.name} (${s.sym}): Omni Score ${s.omni.score}/10 (${s.omni.ratingLabel}) [Tech=${s.omni.subScores.technical}, Fund=${s.omni.subScores.fundamental}, Sent=${s.omni.subScores.sentiment}, Stab=${s.omni.subScores.risk}] | Koers=${s.price.toFixed(2)} ${s.currency}${s.omni.historicalWinRate ? ` | 3M Win-rate=${s.omni.historicalWinRate.winRatePct}%` : ""}`
+            )
+            .join("\n");
+          contextLines.push(
+            `\n--- LIVE OMNI SCORE MARKET SCAN (GESORTEERD HOOG -> LAAG) ---\n${scanLines}`
+          );
         }
 
         if (sentiment) {
@@ -990,7 +1175,7 @@ export const OmniAIPage: React.FC = () => {
             >
               <ArrowLeft className="w-3.5 h-3.5" />
             </button>
-            <OmniChartLogo size={34} />
+            <OmniAILogo size={34} />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-bold tracking-tight">Omni AI</h1>
@@ -1028,7 +1213,7 @@ export const OmniAIPage: React.FC = () => {
               <div className="pt-8 space-y-10">
                 <div className="text-center space-y-3">
                   <div className="inline-flex p-3 rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] shadow-lg mb-2">
-                    <OmniChartLogo size={48} />
+                    <OmniAILogo size={48} />
                   </div>
                   <h2 className="text-3xl sm:text-4xl font-bold tracking-tight">
                     {isNl ? "Hallo, ik ben Omni AI" : "Hello, I'm Omni AI"}
@@ -1073,7 +1258,7 @@ export const OmniAIPage: React.FC = () => {
                     }`}
                   >
                     {msg.role === "assistant" && (
-                      <OmniChartLogo size={32} className="mt-1" />
+                      <OmniAILogo size={32} className="mt-1" />
                     )}
 
                     <div
@@ -1087,7 +1272,9 @@ export const OmniAIPage: React.FC = () => {
                         <div>{msg.content}</div>
                       ) : (
                         <>
-                          {renderFormattedMessage(msg.content)}
+                          {renderFormattedMessage(msg.content, (sym, name) =>
+                            openCompanyDashboard(sym, name)
+                          )}
 
                           {/* Embedded Live Ticker Cards */}
                           {msg.tickers && msg.tickers.length > 0 && (
@@ -1165,7 +1352,7 @@ export const OmniAIPage: React.FC = () => {
                 {thinking && (
                   <div className="flex gap-3.5 items-center chat-msg-ai">
                     <div className="shrink-0">
-                      <OmniChartLogo size={30} />
+                      <OmniAILogo size={30} />
                     </div>
                     <div className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[var(--oc-surface)] border border-[var(--oc-border)] text-xs text-[var(--oc-muted)]">
                       <span className="w-3.5 h-3.5 rounded-full border-[1.5px] border-[var(--oc-muted)]/40 border-t-[var(--oc-text)] animate-spin shrink-0" />

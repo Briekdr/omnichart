@@ -22,9 +22,55 @@ import { OmniAIPage } from "./components/OmniAIPage";
 import { ComparePage } from "./components/ComparePage";
 import { MarketRadarPage } from "./components/MarketRadarPage";
 import { StartupSplash } from "./components/StartupSplash";
+import { runOmniBotCycle } from "./services/omniBotEngine";
+import { runDaytradeBotCycle } from "./services/daytradeBotEngine";
+import { runNasdaqFundedBotCycle } from "./services/nasdaqFundedBotEngine";
 
 export function App() {
-  const { activeView, previousView, layout, panes, toasts, dismissToast, showRightPanel, language, updateChannel } = useTerminalStore();
+  const { activeView, previousView, layout, panes, toasts, dismissToast, showRightPanel, language, updateChannel, botEnabled, dayBotEnabled, nqBotEnabled } = useTerminalStore();
+
+  // Background Omni Swing Bot loop (runs whenever app is open & botEnabled)
+  useEffect(() => {
+    if (!botEnabled) return;
+    const initTimer = window.setTimeout(() => {
+      runOmniBotCycle().catch(() => {});
+    }, 3000);
+    const interval = window.setInterval(() => {
+      runOmniBotCycle().catch(() => {});
+    }, 25000);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
+  }, [botEnabled]);
+
+  // Background Omni Nasdaq 100K Funded Scalper loop (runs independently every 8s)
+  useEffect(() => {
+    if (!nqBotEnabled) return;
+    const initTimer = window.setTimeout(() => {
+      runNasdaqFundedBotCycle().catch(() => {});
+    }, 1000);
+    const interval = window.setInterval(() => {
+      runNasdaqFundedBotCycle().catch(() => {});
+    }, 8000);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
+  }, [nqBotEnabled]);
+  useEffect(() => {
+    if (!dayBotEnabled) return;
+    const initTimer = window.setTimeout(() => {
+      runDaytradeBotCycle().catch(() => {});
+    }, 1500);
+    const interval = window.setInterval(() => {
+      runDaytradeBotCycle().catch(() => {});
+    }, 10000);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
+  }, [dayBotEnabled]);
   const t = TRANSLATIONS[language];
   const [showSplash, setShowSplash] = useState(true);
   const [pendingUpdate, setPendingUpdate] = useState<{

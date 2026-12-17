@@ -10,6 +10,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Clock,
   Coins,
   ExternalLink,
   Globe,
@@ -53,6 +54,12 @@ import {
 } from "./CompanyInsightsSection";
 import { Candle, NewsItem, Timeframe } from "../types/market";
 import { analyzeChartLocally } from "../utils/aiAnalyzer";
+import {
+  computeOmniScore,
+  getBenchmarkForSymbol,
+  getOmniScoreColor,
+} from "../utils/omniScore";
+import { getMarketHoursInfo } from "../utils/marketHours";
 import { formatNewsTime, translateSector, TRANSLATIONS } from "../utils/i18n";
 import { getTheme } from "../utils/themes";
 
@@ -154,6 +161,8 @@ export const CompanyDashboardPage: React.FC = () => {
   const [timeframe, setTimeframe] = useState<Timeframe>("1d");
   const [candles, setCandles] = useState<Candle[]>([]);
   const [dailyCandles, setDailyCandles] = useState<Candle[]>([]);
+  const [benchmarkCandles, setBenchmarkCandles] = useState<Candle[]>([]);
+  const [omniExpanded, setOmniExpanded] = useState(false);
   const [news, setNews] = useState<NewsItem[]>([]);
   const [addedWatch, setAddedWatch] = useState(false);
 
@@ -354,6 +363,14 @@ export const CompanyDashboardPage: React.FC = () => {
       })
       .catch(() => {});
 
+    const bench = getBenchmarkForSymbol(symbol);
+    setBenchmarkCandles([]);
+    fetchCandles(bench.symbol, "1d")
+      .then((bCandles) => {
+        if (active) setBenchmarkCandles(bCandles);
+      })
+      .catch(() => {});
+
     fetchCompanyFinancials(symbol)
       .then((fin) => {
         if (active) {
@@ -498,6 +515,21 @@ export const CompanyDashboardPage: React.FC = () => {
     return items;
   }, [dailyCandles, overview, language]);
 
+  const omniScore = useMemo(
+    () =>
+      computeOmniScore({
+        symbol,
+        candles: dailyCandles,
+        benchmarkCandles,
+        insights,
+        overview,
+        financials,
+        news,
+        language: language === "nl" ? "nl" : "en",
+      }),
+    [symbol, dailyCandles, benchmarkCandles, insights, overview, financials, news, language]
+  );
+
   const lastCandle = candles[candles.length - 1];
   const displayPrice = overview?.price || lastCandle?.close || 0;
   const displayPct = overview?.change_percent ?? 0;
@@ -583,22 +615,6 @@ export const CompanyDashboardPage: React.FC = () => {
           </button>
 
           <button
-            type="button"
-            onClick={runCompanyAiSummary}
-            disabled={aiBriefBusy}
-            className="px-4 py-2 rounded-full bg-[var(--oc-elevated)] hover:border-[var(--oc-accent)] border border-[var(--oc-border)] text-xs font-semibold flex items-center gap-1.5 transition active:scale-[0.98]"
-          >
-            <Bot className="w-3.5 h-3.5 text-[var(--oc-accent)]" />
-            <span>
-              {aiBriefBusy
-                ? "..."
-                : language === "nl"
-                ? "AI Bedrijfsanalyse"
-                : "AI Brief"}
-            </span>
-          </button>
-
-          <button
             onClick={() => {
               setShowAlertInput(!showAlertInput);
               setAlertPrice(displayPrice > 0 ? displayPrice.toFixed(2) : "");
@@ -644,22 +660,6 @@ export const CompanyDashboardPage: React.FC = () => {
                 <span>{language === "nl" ? "Indeling" : "Edit"}</span>
               </>
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={runCompanyAiSummary}
-            disabled={aiBriefBusy}
-            className="px-4 py-2 rounded-full bg-[var(--oc-elevated)] hover:border-[var(--oc-accent)] border border-[var(--oc-border)] text-xs font-semibold flex items-center gap-1.5 transition active:scale-[0.98]"
-          >
-            <Bot className="w-3.5 h-3.5 text-[var(--oc-accent)]" />
-            <span>
-              {aiBriefBusy
-                ? "..."
-                : language === "nl"
-                ? "AI Bedrijfsanalyse"
-                : "AI Brief"}
-            </span>
           </button>
 
           <button
@@ -762,10 +762,45 @@ export const CompanyDashboardPage: React.FC = () => {
                   const showDiv = divCd && divCd.days >= 0 && divCd.days <= 365;
                   const showCeo = Boolean(overview?.ceo);
                   const showHq = Boolean(overview?.hq_location);
-                  if (!showEarn && !showDiv && !showCeo && !showHq) return null;
+                  const marketHours = getMarketHoursInfo(symbol, overview?.exchange);
                   const isNl = language === "nl";
                   return (
                     <div className="flex items-center gap-2 flex-wrap pt-1">
+                      <span
+                        title={`${marketHours.exchangeTz}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--oc-elevated)] border border-[var(--oc-border)] text-[11px] text-[var(--oc-text)]"
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            marketHours.isOpen
+                              ? "bg-[#089981] animate-pulse"
+                              : "bg-[var(--oc-muted)]"
+                          }`}
+                        />
+                        <Clock className="w-3 h-3 text-[var(--oc-muted)]" />
+                        <span
+                          className={`font-medium ${
+                            marketHours.isOpen
+                              ? "text-[#089981]"
+                              : "text-[var(--oc-muted)]"
+                          }`}
+                        >
+                          {marketHours.isOpen
+                            ? isNl
+                              ? "Markt Open"
+                              : "Market Open"
+                            : isNl
+                            ? "Gesloten"
+                            : "Closed"}
+                        </span>
+                        <span className="font-mono text-[var(--oc-muted)]">
+                          {marketHours.is24_7
+                            ? "24/7"
+                            : marketHours.is23_5
+                            ? `${marketHours.openLocal}–${marketHours.closeLocal} (23/5)`
+                            : `${marketHours.openLocal}–${marketHours.closeLocal} ${marketHours.localTzShort}`}
+                        </span>
+                      </span>
                       {showCeo && overview?.ceo && (
                         <button
                           type="button"
@@ -929,6 +964,243 @@ export const CompanyDashboardPage: React.FC = () => {
               </div>
             )}
           </section>
+
+          {/* Omni Score (1-10) Multi-Factor & Explainable Alpha Signals */}
+          {(() => {
+            const scoreColor = getOmniScoreColor(omniScore.score);
+            const isNl = language === "nl";
+            const subItems = [
+              {
+                key: "technical",
+                label: isNl ? "Technisch" : "Technical",
+                val: omniScore.subScores.technical,
+              },
+              {
+                key: "fundamental",
+                label: isNl ? "Fundamenteel" : "Fundamental",
+                val: omniScore.subScores.fundamental,
+              },
+              {
+                key: "sentiment",
+                label: "Sentiment",
+                val: omniScore.subScores.sentiment,
+              },
+              {
+                key: "risk",
+                label: isNl ? "Stabiliteit" : "Stability",
+                val: omniScore.subScores.risk,
+              },
+            ];
+            const posSignals = omniScore.signals.filter(
+              (s) => s.type === "positive"
+            );
+            const negSignals = omniScore.signals.filter(
+              (s) => s.type === "negative"
+            );
+            return (
+              <section className="rounded-3xl bg-[var(--oc-surface)] border border-[var(--oc-border)] overflow-hidden transition-all">
+                {/* Ultra-Clean Summary Bar */}
+                <button
+                  type="button"
+                  onClick={() => setOmniExpanded((v) => !v)}
+                  className="w-full px-6 py-4 flex flex-wrap items-center justify-between gap-4 hover:bg-[var(--oc-elevated)]/30 transition text-left"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <div className="flex items-baseline gap-1 font-mono">
+                      <span
+                        style={{ color: scoreColor }}
+                        className="text-2xl font-bold tracking-tight"
+                      >
+                        {omniScore.score}
+                      </span>
+                      <span className="text-xs text-[var(--oc-muted)]">/10</span>
+                    </div>
+                    <div className="h-4 w-px bg-[var(--oc-border)]" />
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-sm font-medium text-[var(--oc-text)]">
+                        Omni Score
+                      </span>
+                      <span
+                        style={{
+                          backgroundColor: `${scoreColor}16`,
+                          color: scoreColor,
+                        }}
+                        className="px-2.5 py-0.5 rounded-full text-[11px] font-medium"
+                      >
+                        {omniScore.ratingLabel}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-5 text-xs font-mono text-[var(--oc-muted)]">
+                    <div className="hidden sm:flex items-center gap-3">
+                      <span>
+                        Tech <span className="text-[var(--oc-text)] font-medium">{omniScore.subScores.technical}</span>
+                      </span>
+                      <span>
+                        Fund <span className="text-[var(--oc-text)] font-medium">{omniScore.subScores.fundamental}</span>
+                      </span>
+                      <span>
+                        Sent <span className="text-[var(--oc-text)] font-medium">{omniScore.subScores.sentiment}</span>
+                      </span>
+                      <span>
+                        Stab <span className="text-[var(--oc-text)] font-medium">{omniScore.subScores.risk}</span>
+                      </span>
+                    </div>
+                    {omniScore.benchmarkAlpha3m !== null && (
+                      <div className="flex items-center gap-1.5">
+                        <span>{omniScore.benchmarkLabel}</span>
+                        <span
+                          className={`font-medium ${
+                            omniScore.benchmarkAlpha3m >= 0
+                              ? "text-[#089981]"
+                              : "text-[#f23645]"
+                          }`}
+                        >
+                          {omniScore.benchmarkAlpha3m >= 0 ? "+" : ""}
+                          {omniScore.benchmarkAlpha3m.toFixed(1)}%
+                        </span>
+                      </div>
+                    )}
+                    {omniScore.historicalWinRate && (
+                      <div className="flex items-center gap-1.5">
+                        <span>Win</span>
+                        <span className="text-[var(--oc-text)] font-medium">
+                          {omniScore.historicalWinRate.winRatePct}%
+                        </span>
+                      </div>
+                    )}
+                    <ChevronDown
+                      className={`w-4 h-4 text-[var(--oc-muted)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        omniExpanded ? "rotate-180" : "rotate-0"
+                      }`}
+                    />
+                  </div>
+                </button>
+
+                {/* Smooth Animated Expandable Breakdown */}
+                <div
+                  className={`grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    omniExpanded
+                      ? "grid-rows-[1fr] opacity-100"
+                      : "grid-rows-[0fr] opacity-0 pointer-events-none"
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <div
+                      className={`px-6 pb-6 pt-5 border-t border-[var(--oc-border)]/80 space-y-6 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        omniExpanded ? "translate-y-0" : "-translate-y-2"
+                      }`}
+                    >
+                      {/* 4 Borderless Factor Columns */}
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+                        {subItems.map((sub, i) => {
+                          const c = getOmniScoreColor(sub.val);
+                          return (
+                            <div key={sub.key} className="space-y-2">
+                              <div className="flex items-baseline justify-between">
+                                <span className="text-xs text-[var(--oc-muted)]">
+                                  {sub.label}
+                                </span>
+                                <span className="font-mono text-xs font-semibold text-[var(--oc-text)]">
+                                  {sub.val}
+                                  <span className="text-[10px] text-[var(--oc-muted)] font-normal">
+                                    /10
+                                  </span>
+                                </span>
+                              </div>
+                              <div className="h-1 w-full rounded-full bg-[var(--oc-border)]/70 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                                  style={{
+                                    width: omniExpanded ? `${sub.val * 10}%` : "0%",
+                                    backgroundColor: c,
+                                    transitionDelay: omniExpanded ? `${i * 55}ms` : "0ms",
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Clean 2-Column Drivers */}
+                      {(posSignals.length > 0 || negSignals.length > 0) && (
+                        <div className="grid md:grid-cols-2 gap-6 pt-2 border-t border-[var(--oc-border)]/50">
+                          <div className="space-y-2">
+                            <div className="text-[11px] font-medium text-[var(--oc-muted)]">
+                              {isNl ? "Sterke punten" : "Strengths"}
+                            </div>
+                            <div className="space-y-1.5">
+                              {posSignals.length === 0 ? (
+                                <div className="text-xs text-[var(--oc-muted)]">—</div>
+                              ) : (
+                                posSignals.map((sig) => (
+                                  <div
+                                    key={sig.id}
+                                    className="flex items-center justify-between gap-3 text-xs py-1"
+                                  >
+                                    <span className="flex items-center gap-2 text-[var(--oc-text)] truncate">
+                                      <span className="text-[#089981] font-mono font-bold">+</span>
+                                      <span className="truncate">{sig.label}</span>
+                                    </span>
+                                    <span className="font-mono text-[11px] text-[var(--oc-muted)] shrink-0">
+                                      {sig.detail}
+                                    </span>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <div className="text-[11px] font-medium text-[var(--oc-muted)]">
+                              {isNl ? "Aandachtspunten" : "Headwinds"}
+                            </div>
+                            <div className="space-y-1.5">
+                              {negSignals.length === 0 ? (
+                                <div className="text-xs text-[var(--oc-muted)]">—</div>
+                              ) : (
+                                negSignals.map((sig) => (
+                                  <div
+                                    key={sig.id}
+                                    className="flex items-center justify-between gap-3 text-xs py-1"
+                                  >
+                                    <span className="flex items-center gap-2 text-[var(--oc-text)] truncate">
+                                      <span className="text-[#f23645] font-mono font-bold">−</span>
+                                      <span className="truncate">{sig.label}</span>
+                                    </span>
+                                    <span className="font-mono text-[11px] text-[var(--oc-muted)] shrink-0">
+                                      {sig.detail}
+                                    </span>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Quiet Footer Metadata */}
+                      <div className="flex items-center justify-end gap-3 text-[11px] font-mono text-[var(--oc-muted)]">
+                        <span>Data {omniScore.dataCoveragePct}%</span>
+                        {omniScore.historicalWinRate && (
+                          <>
+                            <span>·</span>
+                            <span>
+                              3M Setup {omniScore.historicalWinRate.wins}/
+                              {omniScore.historicalWinRate.samples} (
+                              {omniScore.historicalWinRate.winRatePct}%)
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
 
           {/* Optional AI 4-Point Company Brief */}
           {aiBriefOpen && (
